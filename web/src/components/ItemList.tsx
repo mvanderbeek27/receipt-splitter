@@ -14,7 +14,9 @@ const CATEGORIES: { value: Category; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-const SWIPE_DELETE_FRACTION = 0.4;
+const SWIPE_DELETE_FRACTION = 0.6;
+const REVEAL_PX = 88;
+const SWIPE_SETTLE_MS = 180;
 const DIRECTION_LOCK_PX = 8;
 const SCREEN_EDGE_GUARD_PX = 24;
 const EDGE_SCROLL_ZONE_PX = 90;
@@ -55,6 +57,17 @@ export function ItemList({
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const frame = useRef<number | null>(null);
+  const [revealedId, setRevealedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!revealedId) return;
+    const closeOnOutsideTouch = (e: PointerEvent) => {
+      const row = e.target instanceof Element ? e.target.closest("[data-item-id]") : null;
+      if (row?.getAttribute("data-item-id") !== revealedId) setRevealedId(null);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideTouch);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideTouch);
+  }, [revealedId]);
 
   const update = (next: Drag | null) => {
     dragRef.current = next;
@@ -101,6 +114,7 @@ export function ItemList({
     const tops = rows.map((r) => (r ? r.getBoundingClientRect().top + window.scrollY : 0));
     const heights = rows.map((r) => r?.offsetHeight ?? 0);
     stopEdgeScroll();
+    setRevealedId(null);
     update({
       pointerId: e.pointerId,
       from: index,
@@ -156,6 +170,8 @@ export function ItemList({
           onToggle={() => onToggle(item.id)}
           onChange={(patch) => onChange(item.id, patch)}
           onRemove={() => onRemove(item.id)}
+          revealed={revealedId === item.id}
+          onReveal={(on) => setRevealedId((current) => (on ? item.id : current === item.id ? null : current))}
           onMoveBy={(step) => onMove(index, index + step)}
           onDragStart={(e) => startDrag(index, e)}
           onDragMove={moveDrag}
@@ -195,6 +211,8 @@ function ItemRow({
   onDragStart,
   onDragMove,
   onDragEnd,
+  revealed,
+  onReveal,
 }: {
   rowRef: (el: HTMLLIElement | null) => void;
   item: ItemLine;
@@ -213,12 +231,16 @@ function ItemRow({
   onDragStart: (e: ReactPointerEvent<HTMLButtonElement>) => void;
   onDragMove: (e: ReactPointerEvent) => void;
   onDragEnd: (e: ReactPointerEvent) => void;
+  revealed: boolean;
+  onReveal: (on: boolean) => void;
 }) {
-  const swipe = useSwipeLeft(onRemove);
+  const swipe = useSwipeToDelete({ revealed, onReveal, onDelete: onRemove });
+  const slide = `transform ${SWIPE_SETTLE_MS}ms ease, width ${SWIPE_SETTLE_MS}ms ease`;
 
   return (
     <li
       ref={rowRef}
+      data-item-id={item.id}
       className={`relative ${dragging ? "z-10 shadow-lg" : ""}`}
       style={{
         transform: shiftY ? `translateY(${shiftY}px)` : undefined,
@@ -226,17 +248,29 @@ function ItemRow({
       }}
     >
       <div className="relative overflow-hidden">
-        {(swipe.dx > 0 || swipe.settling) && (
-          <div aria-hidden className="absolute inset-0 flex items-center justify-end bg-bad px-4 font-semibold text-white">
+        <div
+          inert={!revealed}
+          className="absolute inset-y-0 right-0 flex justify-end overflow-hidden bg-bad"
+          style={{ width: swipe.offset, transition: swipe.dragging ? "none" : slide }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onReveal(false);
+              onRemove();
+            }}
+            className="shrink-0 px-4 font-semibold text-white"
+            style={{ width: REVEAL_PX }}
+          >
             Delete
-          </div>
-        )}
+          </button>
+        </div>
         <div
           {...swipe.handlers}
           className="relative flex touch-pan-y items-stretch bg-surface"
           style={{
-            transform: swipe.dx ? `translateX(${-swipe.dx}px)` : undefined,
-            transition: swipe.settling ? "transform 180ms ease" : "none",
+            transform: swipe.offset ? `translateX(${-swipe.offset}px)` : undefined,
+            transition: swipe.dragging ? "none" : slide,
           }}
         >
           <div className={`flex flex-1 items-stretch ${suspect ? "bg-warn/15" : ""}`}>
@@ -331,23 +365,17 @@ function ItemRow({
   );
 }
 
-function useSwipeLeft(onSwiped: () => void) {
-  const [dx, setDx] = useState(0);
-  const [settling, setSettling] = useState(false);
-  const liveDx = useRef(0);
-  const latestOnSwiped = useRef(onSwiped);
+function useSwipeToDelete({ revealed, onReveal, onDelete }: { revealed: boolean; onReveal: (on: boolean) => void; onDelete: () => void }) {
+  const [dragX, setDragX] = useState<number | null>(null);
+  const [deletingX, setDeletingX] = useState<number | null>(null);
+  const liveX = useRef(0);
+  const latestOnDelete = useRef(onDelete);
   const timer = useRef<number | null>(null);
-  const gesture = useRef<{
-    pointerId: number;
-    x: number;
-    y: number;
-    width: number;
-    mode: "undecided" | "swipe" | "scroll";
-  } | null>(null);
+  const gesture = useRef<{ pointerId: number; x: number; y: number; width: number; base: number; mode: "undecided" | "swipe" | "scroll" } | null>(null);
   const suppressClick = useRef(false);
 
   useEffect(() => {
-    latestOnSwiped.current = onSwiped;
+    latestOnDelete.current = onDelete;
   });
 
   useEffect(
@@ -357,22 +385,9 @@ function useSwipeLeft(onSwiped: () => void) {
     [],
   );
 
-  const moveTo = (x: number) => {
-    liveDx.current = x;
-    setDx(x);
-  };
-
-  const finish = (target: number, swiped: boolean) => {
-    setSettling(true);
-    moveTo(target);
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      setSettling(false);
-      if (swiped) {
-        moveTo(0);
-        latestOnSwiped.current();
-      }
-    }, 180);
+  const dragTo = (x: number) => {
+    liveX.current = x;
+    setDragX(x);
   };
 
   const release = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
@@ -381,14 +396,23 @@ function useSwipeLeft(onSwiped: () => void) {
     gesture.current = null;
     if (g.mode !== "swipe") return;
     suppressClick.current = true;
-    if (!cancelled && liveDx.current > g.width * SWIPE_DELETE_FRACTION) finish(g.width, true);
-    else finish(0, false);
+    setDragX(null);
+    const x = liveX.current;
+    if (!cancelled && x > g.width * SWIPE_DELETE_FRACTION) {
+      setDeletingX(g.width);
+      onReveal(false);
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        setDeletingX(null);
+        latestOnDelete.current();
+      }, SWIPE_SETTLE_MS);
+    } else onReveal(!cancelled && x > REVEAL_PX / 2);
   };
 
   const handlers = {
     onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => {
       suppressClick.current = false;
-      if (gesture.current || settling || !e.isPrimary) return;
+      if (gesture.current || deletingX !== null || !e.isPrimary) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (e.clientX < SCREEN_EDGE_GUARD_PX || e.clientX > window.innerWidth - SCREEN_EDGE_GUARD_PX) return;
       if ((e.target as HTMLElement).closest("[data-no-swipe]")) return;
@@ -397,6 +421,7 @@ function useSwipeLeft(onSwiped: () => void) {
         x: e.clientX,
         y: e.clientY,
         width: e.currentTarget.offsetWidth,
+        base: revealed ? REVEAL_PX : 0,
         mode: "undecided",
       };
     },
@@ -410,23 +435,27 @@ function useSwipeLeft(onSwiped: () => void) {
           g.mode = "scroll";
           return;
         }
-        if (moveX <= DIRECTION_LOCK_PX || moveX <= Math.abs(moveY)) return;
+        const leftward = moveX > DIRECTION_LOCK_PX;
+        const closing = g.base > 0 && moveX < -DIRECTION_LOCK_PX;
+        if (!(leftward || closing) || Math.abs(moveX) <= Math.abs(moveY)) return;
         g.mode = "swipe";
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {}
       }
-      moveTo(Math.max(0, moveX));
+      dragTo(Math.max(0, g.base + moveX));
     },
     onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => release(e, false),
     onPointerCancel: (e: ReactPointerEvent<HTMLDivElement>) => release(e, true),
     onClickCapture: (e: React.MouseEvent) => {
-      if (!suppressClick.current) return;
+      if (!suppressClick.current && !revealed) return;
       suppressClick.current = false;
       e.preventDefault();
       e.stopPropagation();
+      if (revealed) onReveal(false);
     },
   };
 
-  return { dx, settling, handlers };
+  const offset = dragX ?? deletingX ?? (revealed ? REVEAL_PX : 0);
+  return { offset, dragging: dragX !== null, handlers };
 }

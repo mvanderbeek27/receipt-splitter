@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { fromModel, ModelReceiptSchema, type ModelReceipt, type Receipt } from "./receipt";
-import { validateReceipt, type Validation } from "./validate";
+import { dropNettedSavings, validateReceipt, type Validation } from "./validate";
 
 const MODEL = "claude-haiku-5-5";
 
@@ -16,7 +16,8 @@ Items:
 - NEVER list these as items: subtotal, tax, total, balance, amount due, tip or gratuity lines, payment lines (cash, card, change), loyalty point lines, or "you saved" summaries.
 - A line that only voids or removes an earlier item: drop both lines.
 
-Discounts: coupons, member savings, promos, comps. amount is the positive amount taken off.
+Discounts: coupons, member savings, promos, comps that are their own line and get subtracted to reach the subtotal. amount is the positive amount taken off.
+- Many grocery receipts print the sale price as the line price and add a note beside it such as "Saved 1.50" or "You saved". Those notes are NOT discounts: the price already includes them. Only list a discount if the line items, as printed, add up to more than the subtotal.
 
 Totals: subtotal, each tax line separately, fees (service charges, delivery, bag fees, deposits), tip and total, exactly as printed. Use null for anything not printed. NEVER invent a tip: if no tip is printed or handwritten, tip is null. If a tip and a new total are handwritten, use those.
 
@@ -50,7 +51,7 @@ export async function scanReceipt(imageBase64: string, mediaType: MediaType): Pr
   ];
 
   const first = await read(client, messages, format);
-  const firstReceipt = fromModel(first.parsed);
+  const firstReceipt = dropNettedSavings(fromModel(first.parsed));
   const firstCheck = validateReceipt(firstReceipt);
   if (firstCheck.ok) return { receipt: firstReceipt, validation: firstCheck, attempts: 1 };
 
@@ -71,7 +72,7 @@ export async function scanReceipt(imageBase64: string, mediaType: MediaType): Pr
     console.warn("re-read failed, keeping the first read", error);
     return { receipt: firstReceipt, validation: firstCheck, attempts: 2 };
   }
-  const secondReceipt = fromModel(second.parsed);
+  const secondReceipt = dropNettedSavings(fromModel(second.parsed));
   const secondCheck = validateReceipt(secondReceipt);
 
   // Keep whichever read has fewer failed math checks, then fewer warnings; ties go to the re-read.

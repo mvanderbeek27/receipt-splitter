@@ -27,6 +27,12 @@ export function itemsNetCents(r: Receipt): number {
   return sumCents(r.items.map((i) => i.lineCents)) - sumCents(r.discounts.map((d) => d.cents));
 }
 
+export function dropNettedSavings(r: Receipt): Receipt {
+  if (r.subtotalCents === null || r.discounts.length === 0) return r;
+  if (sumCents(r.items.map((i) => i.lineCents)) !== r.subtotalCents) return r;
+  return { ...r, discounts: [] };
+}
+
 export function validateReceipt(r: Receipt): Validation {
   const checks: Check[] = [];
   const messages: string[] = [];

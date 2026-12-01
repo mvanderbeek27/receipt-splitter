@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatCents, parseDollars, dollarsToCents } from "./money";
 import type { Receipt } from "./receipt";
-import { validateReceipt } from "./validate";
+import { dropNettedSavings, validateReceipt } from "./validate";
 
 function receipt(over: Partial<Receipt> = {}): Receipt {
   return {
@@ -111,5 +111,31 @@ describe("validateReceipt", () => {
     const v = validateReceipt(receipt({ subtotalCents: null }));
     expect(v.ok).toBe(true);
     expect(v.checks).toHaveLength(1);
+  });
+});
+
+describe("dropNettedSavings", () => {
+  const saved = [
+    { id: "d1", name: "Saved", cents: 150, yTop: null, yBottom: null },
+    { id: "d2", name: "Saved", cents: 100, yTop: null, yBottom: null },
+  ];
+
+  it("drops 'Saved' notes when the printed prices already add up to the subtotal", () => {
+    const r = receipt({ discounts: saved });
+    expect(validateReceipt(r).ok).toBe(false);
+    const fixed = dropNettedSavings(r);
+    expect(fixed.discounts).toEqual([]);
+    expect(validateReceipt(fixed).ok).toBe(true);
+  });
+
+  it("keeps real discounts that the subtotal subtracts", () => {
+    const r = receipt({ discounts: saved, subtotalCents: 2600, totalCents: 2853 });
+    expect(dropNettedSavings(r)).toBe(r);
+    expect(validateReceipt(r).ok).toBe(true);
+  });
+
+  it("leaves the read alone when there is no subtotal to compare with", () => {
+    const r = receipt({ discounts: saved, subtotalCents: null });
+    expect(dropNettedSavings(r)).toBe(r);
   });
 });

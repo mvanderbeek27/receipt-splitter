@@ -32,7 +32,6 @@ function Home() {
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const photoUrlRef = useRef<string | null>(null);
   const scanIdRef = useRef(0); // only the latest scan's response is used
 
@@ -102,19 +101,6 @@ function Home() {
 
   return (
     <main className="mx-auto w-full max-w-xl flex-1 px-4 py-6">
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = ""; // allow picking the same photo again
-          if (file) void scan(file);
-        }}
-      />
-
       {cameraOpen && (
         <Camera
           onCapture={(file) => {
@@ -122,10 +108,6 @@ function Home() {
             void scan(file);
           }}
           onClose={() => setCameraOpen(false)}
-          onUnavailable={() => {
-            setCameraOpen(false);
-            fileRef.current?.click();
-          }}
         />
       )}
 

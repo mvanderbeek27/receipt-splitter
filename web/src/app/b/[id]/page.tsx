@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, Household, useHousehold } from "@/components/Household";
 import { ReceiptStrip } from "@/components/ReceiptStrip";
+import { ReceiptViewer } from "@/components/ReceiptViewer";
 import { Review } from "@/components/Review";
 import { api, joinLink, type Bill } from "@/lib/client";
 import { formatCents, sumCents } from "@/lib/money";
@@ -162,9 +163,7 @@ function BillScreen({ id }: { id: string }) {
   if (!open)
     return (
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-16 pt-4">
-        <Link href="/" className="inline-flex h-11 items-center text-accent">
-          ‹ Bills
-        </Link>
+        <TopBar hasPhoto={bill.hasPhoto} photoUrl={photoUrl} />
         <Header bill={bill} />
         <Settled bill={bill} people={split.people} settled={settled} />
         {isPayer && (
@@ -182,9 +181,7 @@ function BillScreen({ id }: { id: string }) {
 
   return (
     <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-40 pt-4">
-      <Link href="/" className="inline-flex h-11 items-center text-accent">
-        ‹ Bills
-      </Link>
+      <TopBar hasPhoto={bill.hasPhoto} photoUrl={photoUrl} />
 
       <Header bill={bill} />
       <ShareCard code={bill.code} prominent={isPayer} />
@@ -236,6 +233,17 @@ function applyClaim(claims: Claim[], change: ClaimChange, roommateIds: number[])
   }
   const rest = claims.filter((c) => !(c.itemId === change.itemId && c.roommateId === change.roommateId));
   return change.units === 0 ? rest : [...rest, { itemId: change.itemId, roommateId: change.roommateId, units: change.units }];
+}
+
+function TopBar({ hasPhoto, photoUrl }: { hasPhoto: boolean; photoUrl: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <Link href="/" className="inline-flex h-11 items-center text-accent">
+        ‹ Bills
+      </Link>
+      {hasPhoto && <ReceiptViewer photoUrl={photoUrl} />}
+    </div>
+  );
 }
 
 function Header({ bill }: { bill: Bill }) {

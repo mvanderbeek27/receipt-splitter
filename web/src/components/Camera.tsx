@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type TorchConstraints = MediaTrackConstraints & { advanced: Array<{ torch: boolean }> };
 
@@ -13,19 +13,20 @@ async function turnTorchOn(track: MediaStreamTrack) {
 export function Camera({
   onCapture,
   onClose,
-  onUnavailable,
 }: {
   onCapture: (file: File) => void;
   onClose: () => void;
-  onUnavailable: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
-  const handlers = useRef({ onCapture, onClose, onUnavailable });
+  const systemCameraRef = useRef<HTMLInputElement>(null);
+  const shootingRef = useRef(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const handlers = useRef({ onCapture, onClose });
 
   useEffect(() => {
-    handlers.current = { onCapture, onClose, onUnavailable };
+    handlers.current = { onCapture, onClose };
   });
 
   useEffect(() => {
@@ -34,7 +35,7 @@ export function Camera({
 
     async function start() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        handlers.current.onUnavailable();
+        setUnavailable(true);
         return;
       }
       let stream: MediaStream;
@@ -44,7 +45,7 @@ export function Camera({
           audio: false,
         });
       } catch {
-        if (!cancelled) handlers.current.onUnavailable();
+        if (!cancelled) setUnavailable(true);
         return;
       }
       if (cancelled) {
@@ -68,28 +69,40 @@ export function Camera({
     return () => {
       cancelled = true;
       clearTimeout(retry);
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
+      stopStream();
     };
   }, []);
 
   function stopStream() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }
+
+  function takeFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    stopStream();
+    handlers.current.onCapture(file);
   }
 
   function shoot() {
     const video = videoRef.current;
-    if (!video || !video.videoWidth || !video.videoHeight) return;
+    if (shootingRef.current || !video || !video.videoWidth || !video.videoHeight) return;
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const context = canvas.getContext("2d");
     if (!context) return;
+    shootingRef.current = true;
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob(
       (blob) => {
-        if (!blob) return;
+        if (!blob) {
+          shootingRef.current = false;
+          return;
+        }
         stopStream();
         handlers.current.onCapture(new File([blob], "receipt.jpg", { type: "image/jpeg" }));
       },
@@ -104,7 +117,21 @@ export function Camera({
     <div role="dialog" aria-modal="true" aria-label="Scan a receipt" className="fixed inset-0 z-50 flex flex-col bg-black text-white">
       <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
 
-      <div className="pointer-events-none absolute inset-x-8 top-24 bottom-44 mx-auto max-w-md">
+      {unavailable && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center">
+          <p className="text-lg font-medium">The camera didn’t start here.</p>
+          <p className="text-sm text-white/70">Use the phone’s own camera instead. Turn its flash on for a clearer read.</p>
+          <button
+            type="button"
+            onClick={() => systemCameraRef.current?.click()}
+            className="h-12 rounded-xl bg-accent px-6 font-semibold text-white"
+          >
+            Use the phone’s camera
+          </button>
+        </div>
+      )}
+
+      <div className={`pointer-events-none absolute inset-x-8 top-24 bottom-44 mx-auto max-w-md ${unavailable ? "hidden" : ""}`}>
         <span className={`${corner} left-0 top-0 rounded-tl-lg border-l-2 border-t-2`} />
         <span className={`${corner} right-0 top-0 rounded-tr-lg border-r-2 border-t-2`} />
         <span className={`${corner} bottom-0 left-0 rounded-bl-lg border-b-2 border-l-2`} />
@@ -130,7 +157,8 @@ export function Camera({
           type="button"
           aria-label="Take photo"
           onClick={shoot}
-          className="grid h-[76px] w-[76px] place-items-center rounded-full border-4 border-white active:scale-95"
+          disabled={unavailable}
+          className="disabled:invisible grid h-[76px] w-[76px] place-items-center rounded-full border-4 border-white active:scale-95"
         >
           <span className="h-14 w-14 rounded-full bg-white" />
         </button>
@@ -146,14 +174,9 @@ export function Camera({
           type="file"
           accept="image/*"
           className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file) return;
-            stopStream();
-            handlers.current.onCapture(file);
-          }}
+          onChange={takeFile}
         />
+        <input ref={systemCameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={takeFile} />
       </div>
     </div>
   );

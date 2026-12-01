@@ -1,0 +1,88 @@
+{
+  "merchant": "Lupe's Pizzeria",
+  "date": "2026-11-28",
+  "items": [
+    {
+      "name": "Wings (12)",
+      "quantity": 1,
+      "unit_price": null,
+      "line_total": 16.0,
+      "category": "food",
+      "y_top": 0.2543,
+      "y_bottom": 0.3035
+    },
+    {
+      "name": "Margherita Pizza",
+      "quantity": 1,
+      "unit_price": null,
+      "line_total": 18.5,
+      "category": "food",
+      "y_top": 0.3035,
+      "y_bottom": 0.3526
+    },
+    {
+      "name": "Caesar Salad",
+      "quantity": 1,
+      "unit_price": null,
+      "line_total": 11.0,
+      "category": "food",
+      "y_top": 0.3526,
+      "y_bottom": 0.4017
+    },
+    {
+      "name": "IPA Draft",
+      "quantity": 3,
+      "unit_price": 7.0,
+      "line_total": 21.0,
+      "category": "alcohol",
+      "y_top": 0.4017,
+      "y_bottom": 0.4509
+    },
+    {
+      "name": "Coke",
+      "quantity": 2,
+      "unit_price": 3.0,
+      "line_total": 6.0,
+      "category": "drink",
+      "y_top": 0.4509,
+      "y_bottom": 0.5
+    },
+    {
+      "name": "Garlic Knots",
+      "quantity": 1,
+      "unit_price": null,
+      "line_total": 7.5,
+      "category": "food",
+      "y_top": 0.5,
+      "y_bottom": 0.5491
+    },
+    {
+      "name": "Subtotal",
+      "quantity": 1,
+      "unit_price": null,
+      "line_total": 76.0,
+      "category": "other",
+      "y_top": 0.6474,
+      "y_bottom": 0.6965
+    }
+  ],
+  "discounts": [
+    {
+      "name": "Happy Hour",
+      "amount": 4.0,
+      "y_top": 0.5491,
+      "y_bottom": 0.5983
+    }
+  ],
+  "subtotal": 76.0,
+  "taxes": [
+    {
+      "name": "Sales Tax",
+      "amount": 6.74
+    }
+  ],
+  "fees": [],
+  "tip": null,
+  "total": 82.74,
+  "notes": ""
+}

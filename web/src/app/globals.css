@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f6f5f2;
+  --foreground: #1a1a1a;
+  --surface: #ffffff;
+  --line: #e2e0da;
+  --muted: #6b6860;
+  --accent: #2f6fde;
+  --good: #1f8a4c;
+  --bad: #c8372d;
+  --warn: #f2b632;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #111111;
+    --foreground: #ededed;
+    --surface: #1b1b1b;
+    --line: #2e2e2e;
+    --muted: #9a978f;
+    --accent: #5b8ff0;
+    --good: #23985a;
+    --bad: #d6463b;
+    --warn: #e8ac2b;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+@keyframes slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

@@ -1,19 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatCents, sumCents } from "@/lib/money";
-import { newId, type AmountLine, type Category, type ItemLine, type Receipt } from "@/lib/receipt";
+import { newId, type AmountLine, type ItemLine, type Receipt } from "@/lib/receipt";
 import { itemsNetCents, type Validation } from "@/lib/validate";
+import { ItemList } from "./ItemList";
 import { MoneyInput } from "./MoneyInput";
 import { ReceiptStrip } from "./ReceiptStrip";
-
-const CATEGORIES: { value: Category; label: string }[] = [
-  { value: "food", label: "Food" },
-  { value: "drink", label: "Drink" },
-  { value: "alcohol", label: "Alcohol" },
-  { value: "household", label: "Household" },
-  { value: "other", label: "Other" },
-];
 
 type AmountKey = "discounts" | "taxes" | "fees";
 
@@ -40,7 +33,34 @@ export function Review({
 
   const updateItem = (id: string, patch: Partial<ItemLine>) =>
     onChange({ ...receipt, items: receipt.items.map((it) => (it.id === id ? { ...it, ...patch } : it)) });
-  const removeItem = (id: string) => onChange({ ...receipt, items: receipt.items.filter((it) => it.id !== id) });
+  const [removed, setRemoved] = useState<{ item: ItemLine; afterId: string | null } | null>(null);
+  useEffect(() => {
+    if (!removed) return;
+    const timer = window.setTimeout(() => setRemoved(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [removed]);
+  const removeItem = (id: string) => {
+    const index = receipt.items.findIndex((it) => it.id === id);
+    if (index < 0) return;
+    setRemoved({ item: receipt.items[index], afterId: index > 0 ? receipt.items[index - 1].id : null });
+    if (openId === id) setOpenId(null);
+    onChange({ ...receipt, items: receipt.items.filter((it) => it.id !== id) });
+  };
+  const undoRemove = () => {
+    if (!removed) return;
+    const items = receipt.items.filter((it) => it.id !== removed.item.id);
+    const after = removed.afterId === null ? -1 : items.findIndex((it) => it.id === removed.afterId);
+    items.splice(removed.afterId !== null && after < 0 ? items.length : after + 1, 0, removed.item);
+    onChange({ ...receipt, items });
+    setRemoved(null);
+  };
+  const moveItem = (from: number, to: number) => {
+    if (to < 0 || to >= receipt.items.length || from === to) return;
+    const items = [...receipt.items];
+    const [moved] = items.splice(from, 1);
+    items.splice(to, 0, moved);
+    onChange({ ...receipt, items });
+  };
   const addItem = () => {
     const id = newId("i");
     onChange({ ...receipt, items: [...receipt.items, { id, name: "", qty: 1, lineCents: 0, category: "food", yTop: null, yBottom: null }] });
@@ -80,22 +100,18 @@ export function Review({
 
       <section aria-labelledby="items-h" className="space-y-2">
         <h2 id="items-h" className="text-sm font-semibold uppercase tracking-wide text-muted">
-          Items <span className="font-normal normal-case">· tap one to edit or see it on the receipt</span>
+          Items <span className="font-normal normal-case">· tap to edit · swipe left to delete · drag ⠿ to reorder</span>
         </h2>
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
-          {receipt.items.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              suspect={suspects.has(item.id)}
-              open={openId === item.id}
-              onToggle={() => setOpenId(openId === item.id ? null : item.id)}
-              onChange={(patch) => updateItem(item.id, patch)}
-              onRemove={() => removeItem(item.id)}
-              photoUrl={photoUrl}
-            />
-          ))}
-        </ul>
+        <ItemList
+          items={receipt.items}
+          suspects={suspects}
+          openId={openId}
+          photoUrl={photoUrl}
+          onToggle={(id) => setOpenId(openId === id ? null : id)}
+          onChange={updateItem}
+          onRemove={removeItem}
+          onMove={moveItem}
+        />
         <AddButton onClick={addItem}>Add an item</AddButton>
       </section>
 
@@ -158,9 +174,22 @@ export function Review({
       </section>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-line bg-background/95 p-4 backdrop-blur">
+        {removed && (
+          <div role="status" className="mx-auto mb-3 flex max-w-xl items-center gap-3 rounded-xl bg-foreground px-4 py-2 text-background shadow-lg">
+            <span className="min-w-0 flex-1 truncate">Removed {removed.item.name || "item"}</span>
+            <button type="button" onClick={undoRemove} className="h-11 px-2 font-semibold text-accent">
+              Undo
+            </button>
+          </div>
+        )}
         <div className="mx-auto flex max-w-xl gap-3">
           {onRescan && (
-            <button type="button" onClick={onRescan} className="h-12 rounded-xl border border-line px-4 font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setRemoved(null);
+                onRescan();
+              }} className="h-12 rounded-xl border border-line px-4 font-medium">
               Rescan
             </button>
           )}
@@ -203,84 +232,6 @@ function Banner({ validation, attempts }: { validation: Validation; attempts: nu
       </ul>
       {validation.suspectIds.length > 0 && <p className="mt-1 text-sm opacity-90">Lines to check are marked below.</p>}
     </div>
-  );
-}
-
-function ItemRow({
-  item,
-  suspect,
-  open,
-  onToggle,
-  onChange,
-  onRemove,
-  photoUrl,
-}: {
-  item: ItemLine;
-  suspect: boolean;
-  open: boolean;
-  onToggle: () => void;
-  onChange: (patch: Partial<ItemLine>) => void;
-  onRemove: () => void;
-  photoUrl: string;
-}) {
-  return (
-    <li className={suspect ? "bg-warn/15" : ""}>
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left">
-        <span className="flex-1">
-          <span className={item.name ? "" : "text-muted"}>{item.name || "New item"}</span>
-          {item.qty !== 1 && <span className="text-muted"> ×{item.qty}</span>}
-          {item.category === "alcohol" && <span className="ml-2 rounded bg-line px-1.5 py-0.5 text-xs text-muted">alcohol</span>}
-          {suspect && <span className="ml-2 rounded bg-warn px-1.5 py-0.5 text-xs font-semibold text-black">check</span>}
-        </span>
-        <span className="tabular-nums">{formatCents(item.lineCents)}</span>
-      </button>
-      {open && (
-        <div className="space-y-3 border-t border-line px-3 pb-3 pt-3">
-          <ReceiptStrip photoUrl={photoUrl} yTop={item.yTop} yBottom={item.yBottom} />
-          <input
-            aria-label="Item name"
-            placeholder="Item name"
-            className="h-11 w-full rounded-lg border border-line bg-surface px-3 outline-none"
-            value={item.name}
-            onChange={(e) => onChange({ name: e.target.value })}
-          />
-          <div className="flex gap-2">
-            <label className="flex items-center gap-2 text-sm text-muted">
-              Qty
-              <input
-                type="number"
-                min={1}
-                inputMode="numeric"
-                className="h-11 w-16 rounded-lg border border-line bg-surface px-2 text-center text-foreground"
-                value={item.qty}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (Number.isInteger(n) && n >= 1) onChange({ qty: n });
-                }}
-              />
-            </label>
-            <MoneyInput label="Line price" cents={item.lineCents} onChange={(c) => onChange({ lineCents: c ?? 0 })} className="flex-1" />
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Category"
-              className="h-11 flex-1 rounded-lg border border-line bg-surface px-2"
-              value={item.category}
-              onChange={(e) => onChange({ category: e.target.value as Category })}
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            <button type="button" onClick={onRemove} className="h-11 rounded-lg border border-bad px-4 text-bad">
-              Delete
-            </button>
-          </div>
-        </div>
-      )}
-    </li>
   );
 }
 

@@ -70,7 +70,13 @@ It prints `schema applied`. It is safe to run again after a schema change.
 npx vercel --prod
 ```
 
-It prints the production URL (e.g. `receipt-split.vercel.app`). Redeploy the same way after code changes. Environment variable changes also need a redeploy.
+It prints the production URL (the app's own address is `https://split.maxwell-vanderbeek.me`). Redeploy the same way after code changes. Environment variable changes also need a redeploy.
+
+## Custom domain
+
+The app is at `https://split.maxwell-vanderbeek.me` (bought on Vercel, so Vercel runs its DNS). To add another subdomain for a project: that project → **Settings → Domains → Add Domain**. Nothing to do at a registrar. A brand-new domain can wait on "nameservers" for a while after purchase; that clears by itself.
+
+The campus Wi-Fi blocks every `*.vercel.app` address, which is why the app has its own domain.
 
 ## 7. First use
 

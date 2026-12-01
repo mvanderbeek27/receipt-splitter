@@ -39,3 +39,8 @@ create table if not exists claims (
   created_at   timestamptz not null default now(),
   primary key (bill_id, item_id, roommate_id)
 );
+
+-- Step 3: bill settings the payer controls.
+-- birthday_ids: people whose share the others cover. alcohol_tip_pct: how much alcohol counts when splitting the tip (100 = like food, 0 = no tip on drinks).
+alter table bills add column if not exists birthday_ids int[] not null default '{}';
+alter table bills add column if not exists alcohol_tip_pct smallint not null default 100 check (alcohol_tip_pct between 0 and 100);

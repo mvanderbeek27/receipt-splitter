@@ -20,7 +20,7 @@ A private bill splitter for me and my roommates. It isn't for sale and doesn't n
 - **No accounts.** A fixed roommate list; each phone picks "I'm ___" once and remembers it. Everyone can edit; every change records who made it.
 - **One household passcode** protects the site, because scans cost money and the site is public. The 4-letter code is fine only because of this. A phone types it once; `/api/unlock` stores it in a year-long httpOnly cookie, and `src/proxy.ts` checks that cookie on every `/api` route (a cookie, not a header, so `<img>` photo requests pass too).
 - **Refresh every few seconds** instead of websockets. Plenty for 3-4 people.
-- **Money in whole cents.** Tax and tip split in proportion to each person's items; alcohol can have its own tip rate. Rounding uses largest-remainder so shares add up exactly to the total.
+- **Money in whole cents.** Tax and tip split in proportion to each person's items. The payer picks how much alcohol counts toward the tip (same as food, half, or none); the tip total never changes, only who carries it. A birthday person's share is spread evenly over everyone else in the bill, payer included. Anything unclaimed when the payer closes the bill counts as the payer's. Rounding uses largest-remainder so shares add up exactly to the total.
 
 ## Stack
 

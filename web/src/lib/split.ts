@@ -69,7 +69,12 @@ export function allocate(amount: number, weights: number[], fallbackIndex = weig
   return parts.map((p) => p * sign);
 }
 
-export function splitBill(receipt: Receipt, claims: Claim[], roommateIds: number[]): Split {
+export interface SplitOptions {
+  /** How much alcohol counts when splitting the tip: 100 = like food (default), 0 = no tip on drinks. */
+  alcoholTipPct?: number;
+}
+
+export function splitBill(receipt: Receipt, claims: Claim[], roommateIds: number[], options: SplitOptions = {}): Split {
   const ids = [...roommateIds];
   const index = new Map(ids.map((id, i) => [id, i]));
   // Claims from someone no longer on the list still count.
@@ -83,6 +88,7 @@ export function splitBill(receipt: Receipt, claims: Claim[], roommateIds: number
   const U = n; // the "unclaimed" bucket sits after the people
   const lines: PersonLine[][] = ids.map(() => []);
   const itemCents = new Array<number>(n + 1).fill(0);
+  const alcoholCents = new Array<number>(n + 1).fill(0);
   const unclaimedItemIds: string[] = [];
   const overclaimedItemIds: string[] = [];
 
@@ -118,6 +124,7 @@ export function splitBill(receipt: Receipt, claims: Claim[], roommateIds: number
     const parts = allocate(item.lineCents, weights, U);
     parts.forEach((cents, i) => {
       itemCents[i] += cents;
+      if (item.category === "alcohol") alcoholCents[i] += cents;
       if (i === U || weights[i] === 0) return;
       const claim = itemClaims.find((c) => index.get(c.roommateId) === i)!;
       lines[i].push({ itemId: item.id, name: item.name, cents, portion: portionLabel(claim, itemClaims, qty) });
@@ -128,7 +135,14 @@ export function splitBill(receipt: Receipt, claims: Claim[], roommateIds: number
   const net = itemCents.map((c, i) => c - discountParts[i]);
   const taxParts = allocate(sumCents(receipt.taxes.map((t) => t.cents)), net, U);
   const feeParts = allocate(sumCents(receipt.fees.map((f) => f.cents)), net, U);
-  const tipParts = allocate(receipt.tipCents ?? 0, net, U);
+  // Tip weights: alcohol (after its share of discounts) counts at alcoholTipPct. If that leaves
+  // nothing to weigh (an all-drinks bill with no tip on drinks), fall back to plain shares.
+  const alcoholFactor = Math.min(100, Math.max(0, options.alcoholTipPct ?? 100)) / 100;
+  const tipWeights = net.map((c, i) => {
+    const alcoholNet = itemCents[i] > 0 ? (alcoholCents[i] * c) / itemCents[i] : 0;
+    return c - (1 - alcoholFactor) * alcoholNet;
+  });
+  const tipParts = allocate(receipt.tipCents ?? 0, tipWeights.some((w) => w > 0) ? tipWeights : net, U);
 
   const totalAt = (i: number) => net[i] + taxParts[i] + feeParts[i] + tipParts[i];
   const people: PersonShare[] = ids.map((roommateId, i) => ({
@@ -157,4 +171,53 @@ function portionLabel(claim: Claim, itemClaims: Claim[], qty: number): string {
   const unitsTaken = sumCents(itemClaims.map((c) => c.units ?? 0));
   if (unitsTaken > 0) return `share of ${qty - unitsTaken} of ${qty}`;
   return even > 1 ? `1/${even}` : "";
+}
+
+// ---------- Settling up ----------
+
+export interface Settlement {
+  roommateId: number;
+  /** Their own share from splitBill. */
+  shareCents: number;
+  /** Unclaimed items, which count as the payer's once the bill is closed. */
+  unclaimedCents: number;
+  /** Positive: their part of covering birthday people. Negative: a birthday person's share others cover. */
+  birthdayCents: number;
+  /** What this person's part of the bill comes to. For anyone but the payer, what they send the payer. */
+  finalCents: number;
+}
+
+/**
+ * Turn shares into what each person pays: unclaimed items go to the payer (unless includeUnclaimed
+ * is false), and each birthday
+ * person's share is spread evenly over everyone else who is part of the bill (the payer included).
+ * The final amounts always add up to the receipt total.
+ */
+export function settle(split: Split, payerId: number, birthdayIds: number[], { includeUnclaimed = true } = {}): Settlement[] {
+  const rows: Settlement[] = split.people.map((p) => ({ roommateId: p.roommateId, shareCents: p.totalCents, unclaimedCents: 0, birthdayCents: 0, finalCents: 0 }));
+  let payer = rows.find((r) => r.roommateId === payerId);
+  if (!payer) {
+    payer = { roommateId: payerId, shareCents: 0, unclaimedCents: 0, birthdayCents: 0, finalCents: 0 };
+    rows.push(payer);
+  }
+  // While a bill is open, unclaimed items stay their own line instead (includeUnclaimed: false).
+  if (includeUnclaimed) payer.unclaimedCents = split.unclaimedTotalCents;
+
+  const birthday = new Set(birthdayIds);
+  const before = (r: Settlement) => r.shareCents + r.unclaimedCents;
+  const covered = rows.filter((r) => birthday.has(r.roommateId));
+  const coverers = rows.filter((r) => !birthday.has(r.roommateId) && (before(r) !== 0 || r.roommateId === payerId));
+  if (coverers.length > 0) {
+    const gift = sumCents(covered.map(before));
+    for (const r of covered) r.birthdayCents = -before(r);
+    allocate(gift, coverers.map(() => 1)).forEach((cents, i) => (coverers[i].birthdayCents = cents));
+  }
+  for (const r of rows) r.finalCents = before(r) + r.birthdayCents;
+  return rows;
+}
+
+/** A Venmo link that opens a payment to `username` with the amount and note filled in. */
+export function venmoPayLink(username: string, cents: number, note: string): string {
+  const params = new URLSearchParams({ txn: "pay", amount: (cents / 100).toFixed(2), note });
+  return `https://venmo.com/${encodeURIComponent(username)}?${params}`;
 }

@@ -8,7 +8,7 @@ import { Review } from "@/components/Review";
 import { api, joinLink, type Bill } from "@/lib/client";
 import { formatCents, sumCents } from "@/lib/money";
 import type { ItemLine, Receipt } from "@/lib/receipt";
-import { splitBill, type Claim, type PersonShare, type Split } from "@/lib/split";
+import { settle, splitBill, venmoPayLink, type Claim, type PersonShare, type Settlement } from "@/lib/split";
 import { validateReceipt } from "@/lib/validate";
 
 const POLL_MS = 3000;
@@ -72,7 +72,7 @@ function BillScreen({ id }: { id: string }) {
   }, [toast]);
 
   const split = useMemo(
-    () => (bill ? splitBill(bill.receipt, bill.claims, roommates.map((r) => r.id)) : null),
+    () => (bill ? splitBill(bill.receipt, bill.claims, roommates.map((r) => r.id), { alcoholTipPct: bill.alcoholTipPct }) : null),
     [bill, roommates],
   );
 
@@ -106,6 +106,16 @@ function BillScreen({ id }: { id: string }) {
       setToast(error instanceof Error ? error.message : "Couldn't save the changes.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  // Payer-only changes (settings, close, reopen): send, then show the server's version.
+  async function payerAction(path: string, method: "PATCH" | "POST", json: Record<string, unknown>) {
+    try {
+      const { bill: fresh } = await api<{ bill: Bill }>(`/api/bills/${id}/${path}`, { method, json: { ...json, editorId: me.id } });
+      setBill(fresh);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "That didn't save.");
     }
   }
 
@@ -144,6 +154,31 @@ function BillScreen({ id }: { id: string }) {
 
   const mine = split.people.find((p) => p.roommateId === me.id);
   const claimedCents = split.grandTotalCents - split.unclaimedTotalCents;
+  // While open, unclaimed items stay their own line; once closed they count as the payer's.
+  const settled = settle(split, bill.payerId, bill.birthdayIds, { includeUnclaimed: !open });
+  const myFinal = settled.find((r) => r.roommateId === me.id);
+  const othersOwe = sumCents(settled.filter((r) => r.roommateId !== bill.payerId).map((r) => r.finalCents));
+
+  if (!open)
+    return (
+      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-16 pt-4">
+        <Link href="/" className="inline-flex h-11 items-center text-accent">
+          ‹ Bills
+        </Link>
+        <Header bill={bill} />
+        <Settled bill={bill} people={split.people} settled={settled} />
+        {isPayer && (
+          <button
+            type="button"
+            onClick={() => void payerAction("status", "POST", { status: "open" })}
+            className="mt-6 h-12 w-full rounded-xl border border-line font-medium"
+          >
+            Reopen bill
+          </button>
+        )}
+        {toast && <Toast text={toast} />}
+      </main>
+    );
 
   return (
     <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-40 pt-4">
@@ -152,12 +187,12 @@ function BillScreen({ id }: { id: string }) {
       </Link>
 
       <Header bill={bill} />
-      {open && <ShareCard code={bill.code} prominent={isPayer} />}
+      <ShareCard code={bill.code} prominent={isPayer} />
 
       <Progress claimedCents={claimedCents} totalCents={split.grandTotalCents} unclaimedCount={new Set(split.unclaimedItemIds).size} />
 
       <section aria-label="Items" className="mt-4">
-        <p className="mb-2 text-sm text-muted">{open ? "Tap what you had. Tap again to undo." : "This bill is closed."}</p>
+        <p className="mb-2 text-sm text-muted">Tap what you had. Tap again to undo.</p>
         <ul className="space-y-2">
           {bill.receipt.items.map((item) => (
             <ItemRow
@@ -167,7 +202,6 @@ function BillScreen({ id }: { id: string }) {
               myCents={mine?.lines.find((l) => l.itemId === item.id)?.cents ?? null}
               overclaimed={split.overclaimedItemIds.includes(item.id)}
               photoUrl={bill.hasPhoto ? photoUrl : null}
-              disabled={!open}
               onChange={(c) => void changeClaim({ itemId: item.id, ...c })}
             />
           ))}
@@ -176,19 +210,20 @@ function BillScreen({ id }: { id: string }) {
 
       <Extras receipt={bill.receipt} />
 
-      {isPayer && open && (
-        <button
-          type="button"
-          onClick={() => setEditing(structuredClone(bill.receipt))}
-          className="mt-4 h-12 w-full rounded-xl border border-line font-medium"
-        >
-          Edit receipt
-        </button>
+      <Everyone settled={settled} unclaimedCents={split.unclaimedTotalCents} payerId={bill.payerId} birthdayIds={bill.birthdayIds} />
+
+      {isPayer && (
+        <PayerPanel
+          bill={bill}
+          settled={settled}
+          unclaimedCents={split.unclaimedTotalCents}
+          onEdit={() => setEditing(structuredClone(bill.receipt))}
+          onSettings={(settings) => void payerAction("settings", "PATCH", settings)}
+          onClose={() => void payerAction("status", "POST", { status: "closed" })}
+        />
       )}
 
-      <Everyone split={split} payerId={bill.payerId} />
-
-      <MyShareBar share={mine ?? null} isPayer={isPayer} owedCents={sumCents(split.people.filter((p) => p.roommateId !== me.id).map((p) => p.totalCents))} />
+      <MyShareBar share={mine ?? null} finalCents={myFinal?.finalCents ?? 0} birthdayCents={myFinal?.birthdayCents ?? 0} isPayer={isPayer} owedCents={othersOwe} />
       {toast && <Toast text={toast} />}
     </main>
   );
@@ -276,7 +311,6 @@ function ItemRow({
   myCents,
   overclaimed,
   photoUrl,
-  disabled,
   onChange,
 }: {
   item: ItemLine;
@@ -284,7 +318,6 @@ function ItemRow({
   myCents: number | null;
   overclaimed: boolean;
   photoUrl: string | null;
-  disabled: boolean;
   onChange: (c: { roommateId: number; units: number | null } | { everyone: true }) => void;
 }) {
   const { me, byId, roommates } = useHousehold();
@@ -298,7 +331,6 @@ function ItemRow({
       <div className="flex items-stretch">
         <button
           type="button"
-          disabled={disabled}
           aria-pressed={mineNow}
           onClick={() => onChange({ roommateId: me.id, units: mineNow ? 0 : null })}
           className="flex min-h-16 min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left"
@@ -348,7 +380,7 @@ function ItemRow({
         <div className="space-y-3 border-t border-line px-4 py-3">
           {photoUrl && <ReceiptStrip photoUrl={photoUrl} yTop={item.yTop} yBottom={item.yBottom} />}
 
-          {!disabled && item.qty > 1 && (
+          {item.qty > 1 && (
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm">How many did you have?</span>
               <Stepper
@@ -359,15 +391,33 @@ function ItemRow({
             </div>
           )}
 
-          {!disabled && (
-            <button
-              type="button"
-              disabled={everyone}
-              onClick={() => onChange({ everyone: true })}
-              className="h-11 w-full rounded-xl border border-line text-sm font-medium disabled:opacity-50"
-            >
-              {everyone ? "Split with everyone ✓" : "Split with everyone"}
-            </button>
+          <button
+            type="button"
+            disabled={everyone}
+            onClick={() => onChange({ everyone: true })}
+            className="h-11 w-full rounded-xl border border-line text-sm font-medium disabled:opacity-50"
+          >
+            {everyone ? "Split with everyone ✓" : "Split with everyone"}
+          </button>
+
+          {roommates.some((r) => !claims.some((c) => c.roommateId === r.id)) && (
+            <div>
+              <p className="mb-1 text-xs text-muted">Add someone who had it:</p>
+              <div className="flex flex-wrap gap-2">
+                {roommates
+                  .filter((r) => !claims.some((c) => c.roommateId === r.id))
+                  .map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => onChange({ roommateId: r.id, units: null })}
+                      className="flex h-10 items-center gap-1.5 rounded-full border border-line pl-1 pr-3 text-sm"
+                    >
+                      <Avatar person={r} size="sm" />+ {r.name}
+                    </button>
+                  ))}
+              </div>
+            </div>
           )}
 
           {claims.length > 0 && (
@@ -379,16 +429,14 @@ function ItemRow({
                     {byId.get(c.roommateId)?.name ?? "Someone"}
                     {c.units !== null && item.qty > 1 && <span className="text-muted"> · {c.units} of {item.qty}</span>}
                   </span>
-                  {!disabled && (
-                    <button
-                      type="button"
-                      onClick={() => onChange({ roommateId: c.roommateId, units: 0 })}
-                      className="h-9 px-2 text-muted"
-                      aria-label={`Remove ${byId.get(c.roommateId)?.name ?? "this person"}`}
-                    >
-                      Remove
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onChange({ roommateId: c.roommateId, units: 0 })}
+                    className="h-9 px-2 text-muted"
+                    aria-label={`Remove ${byId.get(c.roommateId)?.name ?? "this person"}`}
+                  >
+                    Remove
+                  </button>
                 </li>
               ))}
             </ul>
@@ -447,9 +495,9 @@ function Extras({ receipt }: { receipt: Receipt }) {
   );
 }
 
-function Everyone({ split, payerId }: { split: Split; payerId: number }) {
+function Everyone({ settled, unclaimedCents, payerId, birthdayIds }: { settled: Settlement[]; unclaimedCents: number; payerId: number; birthdayIds: number[] }) {
   const { byId } = useHousehold();
-  const people = split.people.filter((p) => p.totalCents !== 0 || p.roommateId === payerId);
+  const people = settled.filter((p) => p.finalCents !== 0 || p.shareCents !== 0 || p.roommateId === payerId);
   return (
     <section className="mt-6">
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Everyone</h2>
@@ -460,15 +508,16 @@ function Everyone({ split, payerId }: { split: Split; payerId: number }) {
             <span className="flex-1">
               {byId.get(p.roommateId)?.name ?? "Someone"}
               {p.roommateId === payerId && <span className="text-sm text-muted"> · paid</span>}
+              {birthdayIds.includes(p.roommateId) && <span className="text-sm text-muted"> · 🎂 on the house</span>}
             </span>
-            <span className="font-medium tabular-nums">{formatCents(p.totalCents)}</span>
+            <span className="font-medium tabular-nums">{formatCents(p.finalCents)}</span>
           </li>
         ))}
-        {split.unclaimedTotalCents !== 0 && (
+        {unclaimedCents !== 0 && (
           <li className="flex items-center gap-3 px-4 py-3 text-muted">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-dashed border-line">?</span>
             <span className="flex-1">Not claimed yet</span>
-            <span className="tabular-nums">{formatCents(split.unclaimedTotalCents)}</span>
+            <span className="tabular-nums">{formatCents(unclaimedCents)}</span>
           </li>
         )}
       </ul>
@@ -476,18 +525,278 @@ function Everyone({ split, payerId }: { split: Split; payerId: number }) {
   );
 }
 
-function MyShareBar({ share, isPayer, owedCents }: { share: PersonShare | null; isPayer: boolean; owedCents: number }) {
+/** The payer's controls, kept below the list so claiming stays the main thing on screen. */
+function PayerPanel({
+  bill,
+  settled,
+  unclaimedCents,
+  onEdit,
+  onSettings,
+  onClose,
+}: {
+  bill: Bill;
+  settled: Settlement[];
+  unclaimedCents: number;
+  onEdit: () => void;
+  onSettings: (s: { birthdayIds?: number[]; alcoholTipPct?: number }) => void;
+  onClose: () => void;
+}) {
+  const { byId } = useHousehold();
+  const [confirming, setConfirming] = useState(false);
+  const hasAlcohol = bill.receipt.items.some((i) => i.category === "alcohol") && (bill.receipt.tipCents ?? 0) > 0;
+  // Birthday candidates: everyone with a part in the bill.
+  const people = settled.filter((p) => p.shareCents !== 0 || bill.birthdayIds.includes(p.roommateId));
+
+  return (
+    <section className="mt-6 space-y-4 rounded-2xl border border-line bg-surface p-4">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">You paid</h2>
+
+      {people.length > 1 && (
+        <div>
+          <p className="text-sm font-medium">🎂 Anyone’s birthday?</p>
+          <p className="mb-2 text-xs text-muted">Their part gets split evenly between everyone else.</p>
+          <div className="flex flex-wrap gap-2">
+            {people.map((p) => {
+              const on = bill.birthdayIds.includes(p.roommateId);
+              return (
+                <button
+                  key={p.roommateId}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() =>
+                    onSettings({ birthdayIds: on ? bill.birthdayIds.filter((id) => id !== p.roommateId) : [...bill.birthdayIds, p.roommateId] })
+                  }
+                  className={`flex h-11 items-center gap-2 rounded-full border pl-1.5 pr-4 text-sm ${on ? "border-accent bg-accent/10 font-semibold" : "border-line"}`}
+                >
+                  <Avatar person={byId.get(p.roommateId)} size="sm" />
+                  {byId.get(p.roommateId)?.name ?? "Someone"}
+                  {on && " 🎂"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {hasAlcohol && (
+        <div>
+          <p className="text-sm font-medium">Tip on drinks</p>
+          <p className="mb-2 text-xs text-muted">How much alcohol counts when the tip is split. The tip total stays the same.</p>
+          <div role="radiogroup" aria-label="Tip on drinks" className="grid grid-cols-3 overflow-hidden rounded-xl border border-line">
+            {[
+              [100, "Same as food"],
+              [50, "Half"],
+              [0, "None"],
+            ].map(([pct, label]) => (
+              <button
+                key={pct}
+                type="button"
+                role="radio"
+                aria-checked={bill.alcoholTipPct === pct}
+                onClick={() => onSettings({ alcoholTipPct: pct as number })}
+                className={`h-11 text-sm ${bill.alcoholTipPct === pct ? "bg-accent font-semibold text-white" : ""}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button type="button" onClick={onEdit} className="h-12 w-full rounded-xl border border-line font-medium">
+        Edit receipt
+      </button>
+
+      {confirming && unclaimedCents !== 0 ? (
+        <div className="space-y-2 rounded-xl bg-warn/20 p-3">
+          <p className="text-sm">
+            {formatCents(unclaimedCents)} isn’t claimed yet. If you close now, it counts as yours.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setConfirming(false)} className="h-12 flex-1 rounded-xl border border-line font-medium">
+              Wait
+            </button>
+            <button type="button" onClick={onClose} className="h-12 flex-1 rounded-xl bg-accent font-semibold text-white">
+              Close anyway
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => (unclaimedCents !== 0 ? setConfirming(true) : onClose())}
+          className="h-12 w-full rounded-xl bg-accent font-semibold text-white"
+        >
+          Close bill and send totals
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** A closed bill: one card per person with their items, extras and a Venmo button. */
+function Settled({ bill, people, settled }: { bill: Bill; people: PersonShare[]; settled: Settlement[] }) {
+  const { me, byId } = useHousehold();
+  const payer = byId.get(bill.payerId);
+  const note = `${bill.receipt.merchant || "Receipt"}${bill.receipt.date ? ` (${bill.receipt.date})` : ""}`;
+  // My card first, then the others by amount.
+  const rows = settled
+    .filter((r) => r.finalCents !== 0 || r.shareCents !== 0 || r.roommateId === bill.payerId)
+    .sort((a, b) => Number(b.roommateId === me.id) - Number(a.roommateId === me.id) || b.finalCents - a.finalCents);
+
+  return (
+    <section className="mt-4 space-y-3">
+      <p className="rounded-xl bg-good px-4 py-3 font-semibold text-white">✓ Closed. Here’s what everyone owes {payer?.name ?? "the payer"}.</p>
+      {me.id === bill.payerId && !payer?.venmo && <VenmoPrompt />}
+      {rows.map((r) => (
+        <PersonCard
+          key={r.roommateId}
+          row={r}
+          share={people.find((p) => p.roommateId === r.roommateId)}
+          isMe={r.roommateId === me.id}
+          isPayer={r.roommateId === bill.payerId}
+          birthday={bill.birthdayIds.includes(r.roommateId)}
+          payLink={payer?.venmo && r.roommateId !== bill.payerId && r.finalCents > 0 ? venmoPayLink(payer.venmo, r.finalCents, note) : null}
+          payerName={payer?.name ?? "the payer"}
+        />
+      ))}
+    </section>
+  );
+}
+
+function PersonCard({
+  row,
+  share,
+  isMe,
+  isPayer,
+  birthday,
+  payLink,
+  payerName,
+}: {
+  row: Settlement;
+  share: PersonShare | undefined;
+  isMe: boolean;
+  isPayer: boolean;
+  birthday: boolean;
+  payLink: string | null;
+  payerName: string;
+}) {
+  const { byId } = useHousehold();
+  const person = byId.get(row.roommateId);
+  const extras: [string, number][] = (
+    [
+      ["Discounts", -(share?.discountCents ?? 0)],
+      ["Tax", share?.taxCents ?? 0],
+      ["Fees", share?.feesCents ?? 0],
+      ["Tip", share?.tipCents ?? 0],
+      ["Unclaimed items", row.unclaimedCents],
+      [birthday ? "🎂 Covered by everyone" : "🎂 Birthday share", row.birthdayCents],
+    ] as [string, number][]
+  ).filter(([, c]) => c !== 0);
+
+  return (
+    <article className={`rounded-2xl border bg-surface p-4 ${isMe ? "border-accent shadow-md" : "border-line"}`}>
+      <header className="flex items-center gap-3">
+        <Avatar person={person} size="lg" />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">
+            {person?.name ?? "Someone"}
+            {isMe && <span className="text-muted"> (you)</span>}
+          </p>
+          <p className="text-sm text-muted">{isPayer ? "Paid the bill" : birthday ? "Birthday 🎂" : `Owes ${payerName}`}</p>
+        </div>
+        <p className="text-2xl font-bold tabular-nums">{formatCents(row.finalCents)}</p>
+      </header>
+
+      {(share?.lines.length ?? 0) > 0 && (
+        <ul className="mt-3 space-y-0.5 border-t border-line pt-2 text-sm">
+          {share!.lines.map((l) => (
+            <li key={l.itemId} className="flex justify-between gap-3">
+              <span className="min-w-0 truncate">
+                {l.name}
+                {l.portion && <span className="text-muted"> · {l.portion}</span>}
+              </span>
+              <span className="tabular-nums">{formatCents(l.cents)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {extras.length > 0 && (
+        <ul className="mt-2 space-y-0.5 border-t border-line pt-2 text-sm text-muted">
+          {extras.map(([name, cents]) => (
+            <li key={name} className="flex justify-between">
+              <span>{name}</span>
+              <span className="tabular-nums">{formatCents(cents)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {payLink && (
+        <a
+          href={payLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`mt-3 flex h-12 items-center justify-center rounded-xl font-semibold ${isMe ? "bg-[#008CFF] text-white" : "border border-line text-accent"}`}
+        >
+          {isMe ? `Pay ${payerName} ${formatCents(row.finalCents)} on Venmo` : "Venmo link"}
+        </a>
+      )}
+    </article>
+  );
+}
+
+/** Shown to a payer with no Venmo username, so roommates get a pay button. */
+function VenmoPrompt() {
+  const { me, reload } = useHousehold();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      className="space-y-2 rounded-2xl border border-warn bg-surface p-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/roommates", { method: "PATCH", json: { id: me.id, venmo: value } });
+          await reload();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Couldn't save it.");
+        }
+      }}
+    >
+      <p className="font-medium">Add your Venmo username so they get a one-tap pay button.</p>
+      <div className="flex gap-2">
+        <input
+          aria-label="Your Venmo username"
+          placeholder="@username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          className="h-12 min-w-0 flex-1 rounded-xl border border-line bg-background px-4"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <button type="submit" disabled={value.trim() === ""} className="h-12 rounded-xl bg-accent px-5 font-semibold text-white disabled:opacity-50">
+          Save
+        </button>
+      </div>
+      {error && <p className="text-sm text-bad">{error}</p>}
+    </form>
+  );
+}
+
+function MyShareBar({ share, finalCents, birthdayCents, isPayer, owedCents }: { share: PersonShare | null; finalCents: number; birthdayCents: number; isPayer: boolean; owedCents: number }) {
   const [open, setOpen] = useState(false);
-  const total = share?.totalCents ?? 0;
-  const parts: [string, number][] = share
-    ? [
-        ["Items", share.itemsCents],
-        ["Discounts", -share.discountCents],
-        ["Tax", share.taxCents],
-        ["Fees", share.feesCents],
-        ["Tip", share.tipCents],
-      ].filter(([, c]) => c !== 0) as [string, number][]
-    : [];
+  const total = finalCents;
+  const parts = (
+    [
+      ["Items", share?.itemsCents ?? 0],
+      ["Discounts", -(share?.discountCents ?? 0)],
+      ["Tax", share?.taxCents ?? 0],
+      ["Fees", share?.feesCents ?? 0],
+      ["Tip", share?.tipCents ?? 0],
+      ["🎂 Birthday", birthdayCents],
+    ] as [string, number][]
+  ).filter(([, c]) => c !== 0);
   return (
     <div className="fixed inset-x-0 bottom-0 border-t border-line bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
       <div className="mx-auto max-w-xl">

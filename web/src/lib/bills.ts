@@ -1,5 +1,6 @@
 import "server-only";
 import { randomInt } from "node:crypto";
+import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import type { Receipt } from "./receipt";
 import type { Claim } from "./split";
@@ -22,6 +23,11 @@ export interface Bill {
   version: number;
   hasPhoto: boolean;
   createdAt: string;
+  closedAt: string | null;
+  /** People whose share the others cover. */
+  birthdayIds: number[];
+  /** How much alcohol counts when splitting the tip: 100 = like food, 50 = half, 0 = no tip on drinks. */
+  alcoholTipPct: number;
   claims: Claim[];
 }
 
@@ -111,8 +117,8 @@ export async function listBills(): Promise<BillSummary[]> {
 
 export async function getBill(id: string): Promise<Bill> {
   if (!isUuid(id)) throw new NotFound("No such bill.");
-  const [b] = await sql<{ id: string; code: string; payer_id: number; status: "open" | "closed"; receipt: Receipt; version: number; has_photo: boolean; created_at: Date }[]>`
-    select id, code, payer_id, status, receipt, version, photo is not null as has_photo, created_at
+  const [b] = await sql<{ id: string; code: string; payer_id: number; status: "open" | "closed"; receipt: Receipt; version: number; has_photo: boolean; created_at: Date; closed_at: Date | null; birthday_ids: number[]; alcohol_tip_pct: number }[]>`
+    select id, code, payer_id, status, receipt, version, photo is not null as has_photo, created_at, closed_at, birthday_ids, alcohol_tip_pct
     from bills where id = ${id}`;
   if (!b) throw new NotFound("No such bill.");
   const claims = await sql<Claim[]>`
@@ -127,6 +133,9 @@ export async function getBill(id: string): Promise<Bill> {
     version: b.version,
     hasPhoto: b.has_photo,
     createdAt: b.created_at.toISOString(),
+    closedAt: b.closed_at?.toISOString() ?? null,
+    birthdayIds: b.birthday_ids,
+    alcoholTipPct: b.alcohol_tip_pct,
     claims: [...claims],
   };
 }
@@ -153,19 +162,56 @@ export async function getPhoto(id: string): Promise<{ photo: Buffer; type: strin
 
 /** The payer edits the receipt. Claims on items that no longer exist are dropped. */
 export async function updateReceipt(id: string, editorId: number, receipt: Receipt): Promise<void> {
-  if (!isUuid(id)) throw new NotFound("No such bill.");
-  await sql.begin(async (tx) => {
-    const [bill] = await tx<{ payer_id: number; status: string }[]>`select payer_id, status from bills where id = ${id} for update`;
-    if (!bill) throw new NotFound("No such bill.");
-    if (bill.status !== "open") throw new Conflict("This bill is closed.");
-    if (bill.payer_id !== editorId) throw new Forbidden("Only the person who paid can edit the receipt.");
+  await payerOnly(id, editorId, async (tx) => {
     const itemIds = receipt.items.map((i) => i.id);
-    await tx`update bills set receipt = ${tx.json(receipt as never)}, version = version + 1 where id = ${id}`;
+    await tx`update bills set receipt = ${tx.json(receipt as never)} where id = ${id}`;
     await tx`delete from claims where bill_id = ${id} and not (item_id = any(${itemIds}))`;
     // An item whose quantity went down: claims for more than the new quantity become "as many as there are".
     for (const item of receipt.items) {
       await tx`update claims set units = ${item.qty} where bill_id = ${id} and item_id = ${item.id} and units > ${item.qty}`;
     }
+  });
+}
+
+/** Payer-only bill settings: birthday people and how alcohol counts toward the tip. */
+export async function updateSettings(id: string, editorId: number, settings: { birthdayIds?: number[]; alcoholTipPct?: number }): Promise<void> {
+  await payerOnly(id, editorId, async (tx) => {
+    if (settings.birthdayIds) await tx`update bills set birthday_ids = ${settings.birthdayIds} where id = ${id}`;
+    if (settings.alcoholTipPct !== undefined) await tx`update bills set alcohol_tip_pct = ${settings.alcoholTipPct} where id = ${id}`;
+  });
+}
+
+/** The payer closes the bill (totals are final, claiming stops) or reopens it. */
+export async function setStatus(id: string, editorId: number, status: "open" | "closed"): Promise<void> {
+  try {
+    await payerOnly(
+      id,
+      editorId,
+      async (tx) => {
+        await tx`update bills set status = ${status}, closed_at = ${status === "closed" ? new Date() : null} where id = ${id}`;
+      },
+      { allowClosed: true },
+    );
+  } catch (error) {
+    // Reopening: its share code may have gone to a newer open bill meanwhile.
+    if (isUniqueViolation(error)) throw new Conflict("Another open bill is using this one's code now, so it can't be reopened.");
+    throw error;
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the driver's own default type argument
+type Tx = TransactionSql<{}>;
+
+/** Run `fn` in a transaction after checking `editorId` paid the bill (and it's open, unless allowClosed); bumps the version. */
+async function payerOnly(id: string, editorId: number, fn: (tx: Tx) => Promise<void>, { allowClosed = false } = {}): Promise<void> {
+  if (!isUuid(id)) throw new NotFound("No such bill.");
+  await sql.begin(async (tx) => {
+    const [bill] = await tx<{ payer_id: number; status: string }[]>`select payer_id, status from bills where id = ${id} for update`;
+    if (!bill) throw new NotFound("No such bill.");
+    if (bill.payer_id !== editorId) throw new Forbidden("Only the person who paid can change this.");
+    if (bill.status !== "open" && !allowClosed) throw new Conflict("This bill is closed. Reopen it to make changes.");
+    await fn(tx);
+    await tx`update bills set version = version + 1 where id = ${id}`;
   });
 }
 

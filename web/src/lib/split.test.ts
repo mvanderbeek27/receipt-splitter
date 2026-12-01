@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ItemLine, Receipt } from "./receipt";
-import { allocate, splitBill, type Claim } from "./split";
+import { allocate, settle, splitBill, venmoPayLink, type Claim } from "./split";
 
 const item = (id: string, lineCents: number, qty = 1): ItemLine => ({
   id,
@@ -138,5 +138,72 @@ describe("splitBill", () => {
     const s = splitBill(bill([item("a", 500)]), [{ itemId: "gone", roommateId: 1, units: null }], [1]);
     expect(s.people[0].totalCents).toBe(0);
     expect(s.unclaimedTotalCents).toBe(500);
+  });
+});
+
+describe("alcohol tip rate", () => {
+  const r = bill([{ ...item("food", 2000), category: "food" }, { ...item("beer", 2000), category: "alcohol" }], { tipCents: 800 });
+  const claims: Claim[] = [
+    { itemId: "food", roommateId: 1, units: null },
+    { itemId: "beer", roommateId: 2, units: null },
+  ];
+  it("splits the tip evenly by default", () => {
+    expect(splitBill(r, claims, [1, 2]).people.map((p) => p.tipCents)).toEqual([400, 400]);
+  });
+  it("puts no tip on drinks at 0%", () => {
+    expect(splitBill(r, claims, [1, 2], { alcoholTipPct: 0 }).people.map((p) => p.tipCents)).toEqual([800, 0]);
+  });
+  it("counts drinks at half at 50%", () => {
+    const s = splitBill(r, claims, [1, 2], { alcoholTipPct: 50 });
+    expect(s.people.map((p) => p.tipCents)).toEqual([533, 267]);
+    expect(s.grandTotalCents).toBe(4800);
+  });
+  it("falls back to plain shares when the bill is all drinks", () => {
+    const drinks = bill([{ ...item("beer", 1000), category: "alcohol" }], { tipCents: 200 });
+    const s = splitBill(drinks, [{ itemId: "beer", roommateId: 1, units: null }], [1], { alcoholTipPct: 0 });
+    expect(s.people[0].tipCents).toBe(200);
+    expect(s.unclaimedTotalCents).toBe(0);
+  });
+});
+
+describe("settle", () => {
+  const r = bill([item("a", 3000), item("b", 2000), item("c", 1000), item("left", 500)]);
+  const claims: Claim[] = [
+    { itemId: "a", roommateId: 1, units: null },
+    { itemId: "b", roommateId: 2, units: null },
+    { itemId: "c", roommateId: 3, units: null },
+  ];
+  const s = splitBill(r, claims, [1, 2, 3]);
+
+  it("gives unclaimed items to the payer", () => {
+    const out = settle(s, 1, []);
+    expect(out.map((p) => p.finalCents)).toEqual([3500, 2000, 1000]);
+  });
+
+  it("spreads a birthday person's share over everyone else, payer included", () => {
+    const out = settle(s, 1, [3]);
+    expect(out.map((p) => p.finalCents)).toEqual([4000, 2500, 0]);
+    expect(out.reduce((a, p) => a + p.finalCents, 0)).toBe(6500);
+  });
+
+  it("handles the payer's birthday", () => {
+    const out = settle(s, 1, [1]);
+    expect(out.map((p) => p.finalCents)).toEqual([0, 3750, 2750]);
+  });
+
+  it("leaves things alone when everyone has a birthday", () => {
+    const out = settle(s, 1, [1, 2, 3]);
+    expect(out.map((p) => p.finalCents)).toEqual([3500, 2000, 1000]);
+  });
+
+  it("adds the payer when they had nothing", () => {
+    const out = settle(splitBill(r, claims.slice(1), [2, 3]), 9, []);
+    expect(out.find((p) => p.roommateId === 9)?.finalCents).toBe(3500);
+  });
+});
+
+describe("venmoPayLink", () => {
+  it("fills in the amount and note", () => {
+    expect(venmoPayLink("max-v", 1234, "Lupe's Pizzeria")).toBe("https://venmo.com/max-v?txn=pay&amount=12.34&note=Lupe%27s+Pizzeria");
   });
 });

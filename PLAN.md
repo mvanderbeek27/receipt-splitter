@@ -18,7 +18,7 @@ A private bill splitter for me and my roommates. It isn't for sale and doesn't n
 - **Settling: pay per bill.** No running balance. Each closed bill has its own Venmo payment per person.
 - **Sharing works like Tab:** a share code at the top of the bill, live sync, everyone claims their own items, and only the payer edits money settings. Unlike Tab, joining needs no app install, and the breakdown is a per-person card instead of hard-to-read text.
 - **No accounts.** A fixed roommate list; each phone picks "I'm ___" once and remembers it. Everyone can edit; every change records who made it.
-- **One household passcode** protects the site, because scans cost money and the site is public. The 4-letter code is fine only because of this.
+- **One household passcode** protects the site, because scans cost money and the site is public. The 4-letter code is fine only because of this. A phone types it once; `/api/unlock` stores it in a year-long httpOnly cookie, and `src/proxy.ts` checks that cookie on every `/api` route (a cookie, not a header, so `<img>` photo requests pass too).
 - **Refresh every few seconds** instead of websockets. Plenty for 3-4 people.
 - **Money in whole cents.** Tax and tip split in proportion to each person's items; alcohol can have its own tip rate. Rounding uses largest-remainder so shares add up exactly to the total.
 
@@ -26,7 +26,7 @@ A private bill splitter for me and my roommates. It isn't for sale and doesn't n
 
 - Next.js (TypeScript) on Vercel's free tier, at the free `<name>.vercel.app` address. No custom domain. Server routes: scan, save bill, save claims, close bill.
 - Database: Neon Postgres (free), added through the Vercel Marketplace so its connection settings land in the project automatically. Reached only from the server. Not Supabase: its free plan allows only 2 active projects (ScheduleBuild's staging and production already use them) and pauses projects after a week without use, which a bill splitter used every week or two would hit.
-- Receipt photos: Vercel Blob (free tier), stored after shrinking to about 1600px.
+- Receipt photos: stored in Postgres (`bytea`) after the phone shrinks them to about 1600px (~200-400 KB). A few bills a week stays far under Neon's free 0.5 GB, and it saves a second service.
 - Anthropic TypeScript SDK, model `claude-haiku-5-5`, structured outputs (`output_config.format`). The API key lives only in Vercel's environment variables.
 
 ## Data

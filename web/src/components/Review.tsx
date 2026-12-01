@@ -24,13 +24,16 @@ export function Review({
   photoUrl,
   attempts,
   onRescan,
+  primary,
 }: {
   receipt: Receipt;
   onChange: (r: Receipt) => void;
   validation: Validation;
   photoUrl: string;
   attempts: number;
-  onRescan: () => void;
+  onRescan?: () => void;
+  /** The main button at the bottom, e.g. "Share with roommates" or "Save changes". */
+  primary: { label: string; onClick: () => void; busy?: boolean };
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const suspects = new Set(validation.suspectIds);
@@ -156,16 +159,18 @@ export function Review({
 
       <div className="fixed inset-x-0 bottom-0 border-t border-line bg-background/95 p-4 backdrop-blur">
         <div className="mx-auto flex max-w-xl gap-3">
-          <button type="button" onClick={onRescan} className="h-12 rounded-xl border border-line px-4 font-medium">
-            Rescan
-          </button>
+          {onRescan && (
+            <button type="button" onClick={onRescan} className="h-12 rounded-xl border border-line px-4 font-medium">
+              Rescan
+            </button>
+          )}
           <button
             type="button"
-            disabled
-            title="Sharing with roommates comes in the next build step"
-            className="h-12 flex-1 rounded-xl bg-accent font-semibold text-white opacity-50"
+            onClick={primary.onClick}
+            disabled={primary.busy}
+            className="h-12 flex-1 rounded-xl bg-accent font-semibold text-white disabled:opacity-60"
           >
-            Share (next step)
+            {primary.busy ? "Saving…" : primary.label}
           </button>
         </div>
       </div>

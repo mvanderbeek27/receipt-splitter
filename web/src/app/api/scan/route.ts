@@ -1,5 +1,4 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { timingSafeEqual } from "node:crypto";
 import { fromModel, ModelReceiptSchema } from "@/lib/receipt";
 import { scanReceipt, ScanError } from "@/lib/scan";
 import { validateReceipt } from "@/lib/validate";
@@ -12,23 +11,12 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 type ImageType = (typeof TYPES)[number];
 
-function passcodeOk(request: Request): boolean {
-  const expected = process.env.HOUSE_PASSCODE;
-  // Unset is allowed only in local development; a deploy without it stays locked.
-  if (!expected) return process.env.NODE_ENV !== "production";
-  const given = request.headers.get("x-house-passcode") ?? "";
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 function fail(status: number, error: string) {
   return Response.json({ error }, { status });
 }
 
 export async function POST(request: Request) {
-  if (!passcodeOk(request)) return fail(401, "Wrong or missing household passcode.");
-
+  // The household passcode is checked in src/proxy.ts.
   // Demo mode: no API key needed, returns a canned read of public/sample-receipt.png.
   if (process.env.RECEIPT_DEMO === "1") {
     await new Promise((r) => setTimeout(r, 1200));

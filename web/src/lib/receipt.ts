@@ -70,6 +70,37 @@ export interface Receipt {
   notes: string;
 }
 
+// Checks a reviewed receipt sent back by a phone (POST/PUT bodies).
+const Cents = z.number().int().min(-1_000_000_000).max(1_000_000_000);
+const Pos = z.number().min(0).max(1).nullable();
+const AmountLineSchema = z.object({ id: z.string().min(1).max(64), name: z.string().max(200), cents: Cents, yTop: Pos, yBottom: Pos });
+export const ReceiptSchema = z.object({
+  merchant: z.string().max(200),
+  date: z.string().max(50),
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        name: z.string().max(200),
+        qty: z.number().int().min(1).max(10_000),
+        lineCents: Cents,
+        category: z.enum(["food", "drink", "alcohol", "household", "other"]),
+        yTop: Pos,
+        yBottom: Pos,
+      }),
+    )
+    .max(500),
+  discounts: z.array(AmountLineSchema).max(100),
+  subtotalCents: Cents.nullable(),
+  taxes: z.array(AmountLineSchema).max(20),
+  fees: z.array(AmountLineSchema).max(20),
+  tipCents: Cents.nullable(),
+  totalCents: Cents.nullable(),
+  notes: z.string().max(1000),
+})
+  .refine((r) => r.items.length > 0, "The receipt has no items.")
+  .refine((r) => new Set(r.items.map((i) => i.id)).size === r.items.length, "Two items share an id.") satisfies z.ZodType<Receipt>;
+
 let counter = 0;
 export function newId(prefix: string): string {
   counter += 1;

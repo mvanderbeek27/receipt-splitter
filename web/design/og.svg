@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#f6f5f2"/>
+  <g transform="translate(110 145) scale(0.665)"><rect width="512" height="512" rx="112" fill="#2f6fde"/><g>
+  <path d="M148 112 H248 V392 l-12.5 -16 -12.5 16 -12.5 -16 -12.5 16 -12.5 -16 -12.5 16 -12.5 -16 -12.5 16 Z" fill="#ffffff"/>
+  <path d="M264 128 H364 V408 l-12.5 -16 -12.5 16 -12.5 -16 -12.5 16 -12.5 -16 -12.5 16 -12.5 -16 -12.5 16 Z" fill="#ffffff"/>
+  <rect x="170" y="152" width="58" height="14" rx="7" fill="#b9cdf3"/>
+  <rect x="170" y="190" width="44" height="14" rx="7" fill="#b9cdf3"/>
+  <rect x="170" y="228" width="58" height="14" rx="7" fill="#b9cdf3"/>
+  <rect x="170" y="300" width="58" height="20" rx="10" fill="#2f6fde"/>
+  <rect x="286" y="168" width="58" height="14" rx="7" fill="#b9cdf3"/>
+  <rect x="286" y="206" width="40" height="14" rx="7" fill="#b9cdf3"/>
+  <rect x="286" y="244" width="52" height="14" rx="7" fill="#b9cdf3"/>
+  <rect x="286" y="316" width="58" height="20" rx="10" fill="#2f6fde"/>
+</g></g>
+  <text x="510" y="300" font-family="Roboto" font-weight="900" font-size="132" fill="#1a1a1a">Split</text>
+  <text x="514" y="372" font-family="Roboto" font-size="42" fill="#6b6860">Snap the receipt. Everyone</text>
+  <text x="514" y="426" font-family="Roboto" font-size="42" fill="#6b6860">claims their own items.</text>
+</svg>

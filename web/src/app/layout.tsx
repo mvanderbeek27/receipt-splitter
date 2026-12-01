@@ -13,9 +13,17 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://split.maxwell-vanderbeek.me"),
   title: "Split",
-  description: "Split receipts with roommates",
+  description: "Snap the receipt. Everyone claims their own items.",
   appleWebApp: { capable: true, title: "Split", statusBarStyle: "default" },
+  openGraph: {
+    title: "Split",
+    description: "Snap the receipt. Everyone claims their own items.",
+    siteName: "Split",
+    type: "website",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

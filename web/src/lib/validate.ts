@@ -27,10 +27,20 @@ export function itemsNetCents(r: Receipt): number {
   return sumCents(r.items.map((i) => i.lineCents)) - sumCents(r.discounts.map((d) => d.cents));
 }
 
-export function dropNettedSavings(r: Receipt): Receipt {
-  if (r.subtotalCents === null || r.discounts.length === 0) return r;
-  if (sumCents(r.items.map((i) => i.lineCents)) !== r.subtotalCents) return r;
-  return { ...r, discounts: [] };
+export function repairRead(r: Receipt): Receipt {
+  if (r.subtotalCents === null || itemsNetCents(r) === r.subtotalCents) return r;
+  const items = sumCents(r.items.map((i) => i.lineCents));
+  const fees = sumCents(r.fees.map((f) => f.cents));
+  if (r.discounts.length > 0 && items === r.subtotalCents) return { ...r, discounts: [] };
+  if (r.fees.length === 0) return r;
+  if (r.discounts.length > 0 && items + fees === r.subtotalCents) return feesToItems({ ...r, discounts: [] });
+  if (itemsNetCents(r) + fees === r.subtotalCents) return feesToItems(r);
+  return r;
+}
+
+function feesToItems(r: Receipt): Receipt {
+  const moved = r.fees.map((f) => ({ id: f.id, name: f.name, qty: 1, lineCents: f.cents, category: "other" as const, yTop: f.yTop, yBottom: f.yBottom }));
+  return { ...r, items: [...r.items, ...moved], fees: [] };
 }
 
 export function validateReceipt(r: Receipt): Validation {

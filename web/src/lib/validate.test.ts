@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatCents, parseDollars, dollarsToCents } from "./money";
 import type { Receipt } from "./receipt";
-import { dropNettedSavings, validateReceipt } from "./validate";
+import { repairRead, validateReceipt } from "./validate";
 
 function receipt(over: Partial<Receipt> = {}): Receipt {
   return {
@@ -114,7 +114,7 @@ describe("validateReceipt", () => {
   });
 });
 
-describe("dropNettedSavings", () => {
+describe("repairRead: Saved notes", () => {
   const saved = [
     { id: "d1", name: "Saved", cents: 150, yTop: null, yBottom: null },
     { id: "d2", name: "Saved", cents: 100, yTop: null, yBottom: null },
@@ -123,19 +123,50 @@ describe("dropNettedSavings", () => {
   it("drops 'Saved' notes when the printed prices already add up to the subtotal", () => {
     const r = receipt({ discounts: saved });
     expect(validateReceipt(r).ok).toBe(false);
-    const fixed = dropNettedSavings(r);
+    const fixed = repairRead(r);
     expect(fixed.discounts).toEqual([]);
     expect(validateReceipt(fixed).ok).toBe(true);
   });
 
   it("keeps real discounts that the subtotal subtracts", () => {
     const r = receipt({ discounts: saved, subtotalCents: 2600, totalCents: 2853 });
-    expect(dropNettedSavings(r)).toBe(r);
+    expect(repairRead(r)).toBe(r);
     expect(validateReceipt(r).ok).toBe(true);
   });
 
   it("leaves the read alone when there is no subtotal to compare with", () => {
     const r = receipt({ discounts: saved, subtotalCents: null });
-    expect(dropNettedSavings(r)).toBe(r);
+    expect(repairRead(r)).toBe(r);
+  });
+});
+
+describe("repairRead: deposits", () => {
+  const deposit = { id: "f1", name: "Bottle deposit", cents: 180, yTop: null, yBottom: null };
+
+  it("turns a deposit the subtotal already counts into an item", () => {
+    const r = receipt({ fees: [deposit], subtotalCents: 3030, totalCents: 3283 });
+    expect(validateReceipt(r).ok).toBe(false);
+    const fixed = repairRead(r);
+    expect(fixed.fees).toEqual([]);
+    expect(fixed.items.at(-1)).toMatchObject({ id: "f1", name: "Bottle deposit", lineCents: 180, qty: 1, category: "other" });
+    expect(validateReceipt(fixed).ok).toBe(true);
+  });
+
+  it("keeps fees charged after the subtotal", () => {
+    const r = receipt({ fees: [deposit], totalCents: 3283 });
+    expect(repairRead(r)).toBe(r);
+    expect(validateReceipt(r).ok).toBe(true);
+  });
+});
+
+describe("repairRead: both", () => {
+  it("fixes 'Saved' notes and an in-subtotal deposit together", () => {
+    const r = receipt({
+      discounts: [{ id: "d1", name: "Saved", cents: 150, yTop: null, yBottom: null }],
+      fees: [{ id: "f1", name: "Bottle deposit", cents: 180, yTop: null, yBottom: null }],
+      subtotalCents: 3030,
+      totalCents: 3283,
+    });
+    expect(validateReceipt(repairRead(r)).ok).toBe(true);
   });
 });

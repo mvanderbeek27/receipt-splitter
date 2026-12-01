@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Camera } from "@/components/Camera";
 import { Avatar, Household, useHousehold } from "@/components/Household";
 import { Review } from "@/components/Review";
 import { api, ApiError, type BillSummary } from "@/lib/client";
@@ -30,6 +31,7 @@ function Home() {
   const [stage, setStage] = useState<Stage>({ kind: "start" });
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const photoUrlRef = useRef<string | null>(null);
   const scanIdRef = useRef(0); // only the latest scan's response is used
@@ -113,7 +115,21 @@ function Home() {
         }}
       />
 
-      {stage.kind === "start" && <Start onScan={() => fileRef.current?.click()} onSample={() => void scanSample()} />}
+      {cameraOpen && (
+        <Camera
+          onCapture={(file) => {
+            setCameraOpen(false);
+            void scan(file);
+          }}
+          onClose={() => setCameraOpen(false)}
+          onUnavailable={() => {
+            setCameraOpen(false);
+            fileRef.current?.click();
+          }}
+        />
+      )}
+
+      {stage.kind === "start" && <Start onScan={() => setCameraOpen(true)} onSample={() => void scanSample()} />}
 
       {stage.kind === "reading" && (
         <div className="flex min-h-[80vh] flex-col items-center justify-center gap-6">
@@ -132,7 +148,7 @@ function Home() {
       {stage.kind === "error" && (
         <div className="flex min-h-[80vh] flex-col items-center justify-center gap-4 text-center">
           <p className="text-lg font-medium">{stage.message}</p>
-          <button type="button" onClick={() => fileRef.current?.click()} className="h-12 rounded-xl bg-accent px-6 font-semibold text-white">
+          <button type="button" onClick={() => setCameraOpen(true)} className="h-12 rounded-xl bg-accent px-6 font-semibold text-white">
             Try another photo
           </button>
           <button type="button" onClick={() => setStage({ kind: "start" })} className="h-11 text-sm text-accent">
@@ -148,7 +164,7 @@ function Home() {
           validation={validation}
           photoUrl={stage.photoUrl}
           attempts={stage.attempts}
-          onRescan={() => fileRef.current?.click()}
+          onRescan={() => setCameraOpen(true)}
           primary={{ label: "Share with roommates", onClick: () => void share(), busy: sharing }}
         />
       )}

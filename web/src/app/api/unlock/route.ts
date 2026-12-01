@@ -3,7 +3,6 @@ import { PASSCODE_COOKIE, passcodeAccepted } from "@/lib/passcode";
 
 // Check the passcode a phone typed; if right, remember it in a cookie for a year.
 export async function POST(request: Request) {
-  // A passcode is a few characters; don't read a huge body.
   if (Number(request.headers.get("content-length") ?? 0) > 1024) return Response.json({ error: "That's too much data." }, { status: 413 });
   const body = (await request.json().catch(() => null)) as { passcode?: unknown } | null;
   const passcode = typeof body?.passcode === "string" ? body.passcode : "";

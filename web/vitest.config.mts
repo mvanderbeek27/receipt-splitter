@@ -7,7 +7,6 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": here("./src"),
-      // `server-only` throws outside React Server; tests run in plain Node.
       "server-only": here("./tests/empty.ts"),
     },
   },
@@ -15,7 +14,6 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
     setupFiles: ["./tests/setup.ts"],
-    // The integration tests share one database, so run files one at a time.
     fileParallelism: false,
   },
 });

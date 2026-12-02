@@ -1,17 +1,17 @@
 import { sql } from "@/lib/db";
-import type { Receipt } from "@/lib/receipt";
+import type { ItemLine, Receipt } from "@/lib/receipt";
 
 if (!/\/receipt_test(\?|$)/.test(process.env.DATABASE_URL ?? "")) throw new Error("Tests must run against receipt_test");
 
 export async function resetDb() {
-  await sql`truncate claims, bills, roommates restart identity cascade`;
+  await sql`truncate claims, bills, roommates, item_names restart identity cascade`;
 }
 
 export function item(id: string, qty = 1, lineCents = 1000) {
   return { id, name: `Item ${id}`, qty, lineCents, category: "food" as const, yTop: null, yBottom: null };
 }
 
-export function receipt(items = [item("a"), item("b", 4, 2000)]): Receipt {
+export function receipt(items: ItemLine[] = [item("a"), item("b", 4, 2000)]): Receipt {
   return {
     merchant: "Test Cafe",
     date: "2026-11-28",

@@ -53,7 +53,7 @@ describe("scan route", () => {
   });
 
   it("passes a good photo to the (mocked) scanner", async () => {
-    scanReceipt.mockResolvedValue({ receipt: { merchant: "X" }, attempts: 1 });
+    scanReceipt.mockResolvedValue({ receipt: { merchant: "X", items: [] }, attempts: 1 });
     const res = await POST(upload(new Blob(["img"], { type: "image/png" })));
     expect(res.status).toBe(200);
     expect(scanReceipt).toHaveBeenCalledWith(Buffer.from("img").toString("base64"), "image/png");

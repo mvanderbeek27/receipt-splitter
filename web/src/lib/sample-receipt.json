@@ -4,6 +4,7 @@
   "items": [
     {
       "name": "Wings (12)",
+      "display_name": "Wings (12)",
       "quantity": 1,
       "unit_price": null,
       "line_total": 16.0,
@@ -13,6 +14,7 @@
     },
     {
       "name": "Margherita Pizza",
+      "display_name": "Margherita Pizza",
       "quantity": 1,
       "unit_price": null,
       "line_total": 18.5,
@@ -22,6 +24,7 @@
     },
     {
       "name": "Caesar Salad",
+      "display_name": "Caesar Salad",
       "quantity": 1,
       "unit_price": null,
       "line_total": 11.0,
@@ -31,6 +34,7 @@
     },
     {
       "name": "IPA Draft",
+      "display_name": "IPA Draft",
       "quantity": 3,
       "unit_price": 7.0,
       "line_total": 21.0,
@@ -40,6 +44,7 @@
     },
     {
       "name": "Coke",
+      "display_name": "Coke",
       "quantity": 2,
       "unit_price": 3.0,
       "line_total": 6.0,
@@ -49,6 +54,7 @@
     },
     {
       "name": "Garlic Knots",
+      "display_name": "Garlic Knots",
       "quantity": 1,
       "unit_price": null,
       "line_total": 7.5,
@@ -58,6 +64,7 @@
     },
     {
       "name": "Subtotal",
+      "display_name": "Subtotal",
       "quantity": 1,
       "unit_price": null,
       "line_total": 76.0,

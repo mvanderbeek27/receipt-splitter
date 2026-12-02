@@ -325,6 +325,11 @@ function ItemRow({
             value={item.name}
             onChange={(e) => onChange({ name: e.target.value })}
           />
+          {item.printed && item.printed !== item.name && (
+            <p className="-mt-1 text-sm text-muted">
+              On the receipt: <span className="font-mono">{item.printed}</span>
+            </p>
+          )}
           <div className="flex gap-2">
             <label className="flex items-center gap-2 text-sm text-muted">
               Qty

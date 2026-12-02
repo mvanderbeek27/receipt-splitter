@@ -15,6 +15,7 @@ export const ModelReceiptSchema = z.object({
   items: z.array(
     z.object({
       name: z.string(),
+      display_name: z.string(),
       quantity: z.number(),
       unit_price: z.number().nullable(),
       line_total: z.number(),
@@ -40,6 +41,8 @@ export type Category = ModelReceipt["items"][number]["category"];
 export interface ItemLine {
   id: string;
   name: string;
+  printed?: string;
+  suggested?: string;
   qty: number;
   lineCents: number;
   category: Category;
@@ -82,6 +85,8 @@ export const ReceiptSchema = z.object({
       z.object({
         id: z.string().min(1).max(64),
         name: z.string().max(200),
+        printed: z.string().max(200).optional(),
+        suggested: z.string().max(200).optional(),
         qty: z.number().int().min(1).max(10_000),
         lineCents: Cents,
         category: z.enum(["food", "drink", "alcohol", "household", "other"]),
@@ -118,14 +123,19 @@ export function fromModel(m: ModelReceipt): Receipt {
   return {
     merchant: m.merchant ?? "",
     date: m.date ?? "",
-    items: m.items.map((it) => ({
-      id: newId("i"),
-      name: it.name,
-      qty: it.quantity > 0 ? it.quantity : 1,
-      lineCents: dollarsToCents(it.line_total),
-      category: it.category,
-      ...clampBand(it.y_top, it.y_bottom),
-    })),
+    items: m.items.map((it) => {
+      const name = it.display_name.trim() || it.name;
+      return {
+        id: newId("i"),
+        name,
+        printed: it.name,
+        suggested: name,
+        qty: it.quantity > 0 ? it.quantity : 1,
+        lineCents: dollarsToCents(it.line_total),
+        category: it.category,
+        ...clampBand(it.y_top, it.y_bottom),
+      };
+    }),
     discounts: m.discounts.map((d) => ({
       id: newId("d"),
       name: d.name,

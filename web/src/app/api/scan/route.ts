@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { fromModel, ModelReceiptSchema } from "@/lib/receipt";
+import { applyLearnedNames } from "@/lib/names";
+import { fromModel, ModelReceiptSchema, type Receipt } from "@/lib/receipt";
 import { scanReceipt, ScanError } from "@/lib/scan";
 import { validateReceipt } from "@/lib/validate";
 import sample from "@/lib/sample-receipt.json";
@@ -15,12 +16,21 @@ function fail(status: number, error: string) {
   return Response.json({ error }, { status });
 }
 
+async function withLearnedNames(receipt: Receipt): Promise<Receipt> {
+  try {
+    return await applyLearnedNames(receipt);
+  } catch (error) {
+    console.warn("couldn't look up learned item names", error);
+    return receipt;
+  }
+}
+
 export async function POST(request: Request) {
   // The household passcode is checked in src/proxy.ts.
   // Demo mode: no API key needed, returns a canned read of public/sample-receipt.png.
   if (process.env.RECEIPT_DEMO === "1") {
     await new Promise((r) => setTimeout(r, 1200));
-    const receipt = fromModel(ModelReceiptSchema.parse(sample));
+    const receipt = await withLearnedNames(fromModel(ModelReceiptSchema.parse(sample)));
     return Response.json({ receipt, validation: validateReceipt(receipt), attempts: 1, demo: true });
   }
 
@@ -42,7 +52,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await scanReceipt(base64, photo.type as ImageType);
-    return Response.json(result);
+    return Response.json({ ...result, receipt: await withLearnedNames(result.receipt) });
   } catch (error) {
     if (error instanceof ScanError) return fail(422, error.message);
     if (error instanceof Anthropic.AuthenticationError) return fail(500, "The server's Anthropic API key is missing or wrong.");

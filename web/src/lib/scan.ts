@@ -9,7 +9,9 @@ const MODEL = "claude-haiku-5-5";
 const INSTRUCTIONS = `Read this receipt photo and return its contents as JSON.
 
 Items:
-- One entry per purchased line, in the order printed. Copy the name as printed (expand obvious abbreviations only if you are sure).
+- One entry per purchased line, in the order printed.
+- name: the item text exactly as printed, abbreviations and all (leave out item numbers and barcodes).
+- display_name: what a roommate would call the item, in plain words and normal capitalization, e.g. "KS ORG BNNA" -> "Kirkland organic bananas", "GV 2% MLK GAL" -> "Great Value 2% milk, gallon", "HNY CRSP APL" -> "Honeycrisp apples". Use the store's brand names where you know them. If you can't tell what an abbreviation means, don't guess: clean up the printed text instead (e.g. "Frz Veg Mix").
 - quantity is the count printed for the line (1 if none). line_total is the number in the price column on that same line, exactly as printed; unit_price is the per-unit price only if printed, else null.
 - NEVER change a printed price, for example to subtract a saving or to make the totals add up. If the photo is tilted or crumpled, follow each line across carefully so the price matches its name.
 - A bottle deposit, bag fee or similar charge printed among the items, before the subtotal, is an item (category other).

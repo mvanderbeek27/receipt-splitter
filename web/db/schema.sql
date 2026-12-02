@@ -44,3 +44,12 @@ create table if not exists claims (
 -- birthday_ids: people whose share the others cover. alcohol_tip_pct: how much alcohol counts when splitting the tip (100 = like food, 0 = no tip on drinks).
 alter table bills add column if not exists birthday_ids int[] not null default '{}';
 alter table bills add column if not exists alcohol_tip_pct smallint not null default 100 check (alcohol_tip_pct between 0 and 100);
+
+create table if not exists item_names (
+  store       text not null,
+  printed     text not null,
+  name        text not null,
+  updated_at  timestamptz not null default now(),
+  primary key (store, printed)
+);
+create index if not exists item_names_printed on item_names (printed);

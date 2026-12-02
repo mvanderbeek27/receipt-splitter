@@ -49,7 +49,7 @@ export function validateReceipt(r: Receipt): Validation {
   const suspects = new Set<string>();
 
   for (const item of r.items) {
-    if (NOT_AN_ITEM.test(item.name)) {
+    if (NOT_AN_ITEM.test(item.name) || NOT_AN_ITEM.test(item.printed ?? "")) {
       suspects.add(item.id);
       messages.push(`"${item.name}" looks like a total or payment line, not an item.`);
     }

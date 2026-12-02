@@ -1,5 +1,6 @@
 import { createBill, listBills } from "@/lib/bills";
 import { BadRequest, fail, handle } from "@/lib/api";
+import { learnNamesQuietly } from "@/lib/names";
 import { ReceiptSchema } from "@/lib/receipt";
 
 const MAX_PHOTO = 3 * 1024 * 1024;
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     }
 
     const bill = await createBill(payerId, parsed.data, photo, photoType);
+    await learnNamesQuietly(parsed.data);
     return Response.json(bill, { status: 201 });
   });
 }

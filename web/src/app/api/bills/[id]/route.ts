@@ -1,4 +1,4 @@
-import { getBill, getBillVersion, updateReceipt } from "@/lib/bills";
+import { deleteBill, getBill, getBillVersion, updateReceipt } from "@/lib/bills";
 import { BadRequest, handle, intField, readJson } from "@/lib/api";
 import { learnNamesQuietly } from "@/lib/names";
 import { ReceiptSchema } from "@/lib/receipt";
@@ -25,5 +25,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     await updateReceipt(id, intField(body, "editorId"), parsed.data);
     await learnNamesQuietly(parsed.data);
     return Response.json({ bill: await getBill(id) });
+  });
+}
+
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const { id } = await params;
+    const body = await readJson(request);
+    await deleteBill(id, intField(body, "editorId"));
+    return new Response(null, { status: 204 });
   });
 }

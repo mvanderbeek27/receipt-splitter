@@ -305,3 +305,45 @@ describe("photo", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   });
 });
+
+describe("deleting a bill", () => {
+  const del = (id: string, editorId: number) => billRoute.DELETE(jsonReq({ editorId }, "DELETE"), ctx({ id }));
+
+  it("lets the payer delete it, claims and all", async () => {
+    const [ann, bob] = await addRoommates("Ann", "Bob");
+    const id = await insertBill(ann, "ABCD");
+    expect((await claim(id, { itemId: "a", byId: bob, roommateId: bob, units: null })).status).toBe(200);
+    expect((await del(id, ann)).status).toBe(204);
+    expect((await billRoute.GET(new Request("http://t/x"), ctx({ id }))).status).toBe(404);
+    expect((await sql`select 1 from claims where bill_id = ${id}`).length).toBe(0);
+  });
+
+  it("leaves other bills and their claims alone", async () => {
+    const [ann, bob] = await addRoommates("Ann", "Bob");
+    const id = await insertBill(ann, "ABCD");
+    const other = await insertBill(ann, "WXYZ");
+    expect((await claim(other, { itemId: "a", byId: bob, roommateId: bob, units: null })).status).toBe(200);
+    await del(id, ann);
+    expect((await getBill(other)).claims).toHaveLength(1);
+  });
+
+  it("deletes a closed bill too", async () => {
+    const [ann] = await addRoommates("Ann");
+    const id = await insertBill(ann, "ABCD", "closed");
+    expect((await del(id, ann)).status).toBe(204);
+  });
+
+  it("refuses anyone but the payer", async () => {
+    const [ann, bob] = await addRoommates("Ann", "Bob");
+    const id = await insertBill(ann, "ABCD");
+    expect((await del(id, bob)).status).toBe(403);
+    expect((await getBill(id)).id).toBe(id);
+  });
+
+  it("404s for a missing bill and 400s without an editor", async () => {
+    const [ann] = await addRoommates("Ann");
+    expect((await del("00000000-0000-4000-8000-000000000000", ann)).status).toBe(404);
+    const id = await insertBill(ann, "ABCD");
+    expect((await billRoute.DELETE(jsonReq({}, "DELETE"), ctx({ id }))).status).toBe(400);
+  });
+});

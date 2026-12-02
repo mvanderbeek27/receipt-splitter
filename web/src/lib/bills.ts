@@ -199,6 +199,16 @@ export async function setStatus(id: string, editorId: number, status: "open" | "
   }
 }
 
+export async function deleteBill(id: string, editorId: number): Promise<void> {
+  if (!isUuid(id)) throw new NotFound("No such bill.");
+  await sql.begin(async (tx) => {
+    const [bill] = await tx<{ payer_id: number }[]>`select payer_id from bills where id = ${id} for update`;
+    if (!bill) throw new NotFound("No such bill.");
+    if (bill.payer_id !== editorId) throw new Forbidden("Only the person who paid can delete this bill.");
+    await tx`delete from bills where id = ${id}`;
+  });
+}
+
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the driver's own default type argument
 type Tx = TransactionSql<{}>;
 

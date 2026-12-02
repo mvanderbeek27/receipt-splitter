@@ -34,6 +34,17 @@ function Home() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const photoUrlRef = useRef<string | null>(null);
   const scanIdRef = useRef(0); // only the latest scan's response is used
+  const shared = useRef(false);
+
+  useEffect(
+    () => () => {
+      if (!shared.current) return;
+      shared.current = false;
+      setStage({ kind: "start" });
+      setSharing(false);
+    },
+    [],
+  );
 
   // Free the previous photo when a new one replaces it, and on leaving the page.
   useEffect(() => () => {
@@ -90,6 +101,7 @@ function Home() {
     body.append("photo", stage.photo, "receipt.jpg");
     try {
       const { id } = await api<{ id: string }>("/api/bills", { method: "POST", body });
+      shared.current = true;
       router.push(`/b/${id}`);
     } catch (error) {
       setShareError(error instanceof Error ? error.message : "Couldn't share it.");

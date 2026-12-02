@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, Household, useHousehold } from "@/components/Household";
 import { ReceiptStrip } from "@/components/ReceiptStrip";
 import { ReceiptViewer } from "@/components/ReceiptViewer";
 import { Review } from "@/components/Review";
-import { api, joinLink, type Bill } from "@/lib/client";
+import { api, ApiError, joinLink, type Bill } from "@/lib/client";
 import { formatCents, sumCents } from "@/lib/money";
 import type { ItemLine, Receipt } from "@/lib/receipt";
 import { settle, splitBill, venmoPayLink, type Claim, type PersonShare, type Settlement } from "@/lib/split";
@@ -34,23 +35,29 @@ type ClaimChange = { itemId: string } & ({ roommateId: number; units: number | n
 
 function BillScreen({ id }: { id: string }) {
   const { me, roommates } = useHousehold();
+  const router = useRouter();
   const [bill, setBill] = useState<Bill | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [editing, setEditing] = useState<Receipt | null>(null);
   const [saving, setSaving] = useState(false);
   const pending = useRef(0); // claim requests in flight; polling waits for them
+  const gone = useRef(false);
 
   // Poll for changes from other phones. The server answers "unchanged" cheaply when nothing moved.
   const refresh = useCallback(async () => {
-    if (pending.current > 0 || document.hidden) return;
+    if (pending.current > 0 || document.hidden || gone.current) return;
     try {
       const data = await api<{ bill?: Bill; unchanged?: boolean }>(`/api/bills/${id}${bill ? `?v=${bill.version}` : ""}`);
-      if (pending.current > 0) return; // a tap happened while this was in flight; its answer wins
+      if (pending.current > 0 || gone.current) return; // a tap happened while this was in flight; its answer wins
       if (data.bill) setBill(data.bill);
       setLoadError(null);
     } catch (error) {
-      if (!bill) setLoadError(error instanceof Error ? error.message : "Couldn't load this bill.");
+      if (gone.current) return;
+      if (bill && error instanceof ApiError && error.status === 404) {
+        gone.current = true;
+        setLoadError("This bill was deleted.");
+      } else if (!bill) setLoadError(error instanceof Error ? error.message : "Couldn't load this bill.");
     }
   }, [id, bill]);
 
@@ -120,6 +127,21 @@ function BillScreen({ id }: { id: string }) {
     }
   }
 
+  async function deleteBill() {
+    if (gone.current) return;
+    gone.current = true;
+    try {
+      await api(`/api/bills/${id}`, { method: "DELETE", json: { editorId: me.id } });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        gone.current = false;
+        setToast(error instanceof Error ? error.message : "Couldn't delete the bill.");
+        return;
+      }
+    }
+    router.replace("/");
+  }
+
   if (loadError)
     return (
       <main className="flex min-h-[80vh] flex-col items-center justify-center gap-4 px-4 text-center">
@@ -175,6 +197,7 @@ function BillScreen({ id }: { id: string }) {
             Reopen bill
           </button>
         )}
+        {isPayer && <DeleteBill onDelete={deleteBill} />}
         {toast && <Toast text={toast} />}
       </main>
     );
@@ -219,10 +242,49 @@ function BillScreen({ id }: { id: string }) {
           onClose={() => void payerAction("status", "POST", { status: "closed" })}
         />
       )}
+      {isPayer && <DeleteBill onDelete={deleteBill} />}
 
       <MyShareBar share={mine ?? null} finalCents={myFinal?.finalCents ?? 0} birthdayCents={myFinal?.birthdayCents ?? 0} isPayer={isPayer} owedCents={othersOwe} />
       {toast && <Toast text={toast} />}
     </main>
+  );
+}
+
+function DeleteBill({ onDelete }: { onDelete: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (!confirming)
+    return (
+      <button type="button" onClick={() => setConfirming(true)} className="mt-6 h-11 w-full text-sm font-medium text-bad">
+        Delete bill
+      </button>
+    );
+
+  return (
+    <div className="mt-6 space-y-2 rounded-xl border border-bad/40 bg-bad/10 p-3">
+      <p className="text-sm">Delete this bill for everyone? Everyone’s claims and the receipt photo go with it. This can’t be undone.</p>
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setConfirming(false)} disabled={busy} className="h-12 flex-1 rounded-xl border border-line font-medium">
+          Keep it
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onDelete();
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="h-12 flex-1 rounded-xl bg-bad font-semibold text-white disabled:opacity-60"
+        >
+          {busy ? "Deleting…" : "Delete bill"}
+        </button>
+      </div>
+    </div>
   );
 }
 

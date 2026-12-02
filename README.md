@@ -4,6 +4,8 @@ Snap a photo of a receipt and split it with your roommates. Everyone claims thei
 
 ![Split app preview: a receipt torn into two halves on a blue square](web/src/app/opengraph-image.png)
 
+Project page: [maxwell-vanderbeek.me/projects/receipt-splitter](https://maxwell-vanderbeek.me/projects/receipt-splitter/)
+
 Live at https://split.maxwell-vanderbeek.me. It sits behind a household passcode, so you can't open it without one. The steps below run the whole app locally in demo mode.
 
 ## What it does
